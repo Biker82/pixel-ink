@@ -14,7 +14,7 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 - Dokumentenscanner mit Entzerrung
 - Bereich auswählen, zuschneiden, kopieren und Größe ändern
 - Maße in Pixel, Zentimeter oder Millimeter
-- Speichern als PNG, JPG, GIF, BMP oder SVG
+- Speichern als PNG, JPG, GIF, BMP, SVG oder PDF; im PDF bleiben Formen und Texte Vektoren
 
 **Zeichnen (Menü unten)**
 - Freihandstift, Bézierkurven, Rechteck, Kreis, Linie und Text

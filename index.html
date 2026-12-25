@@ -61,6 +61,9 @@
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
+    }
+
+    body, button, input, select, textarea {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
 
@@ -2129,7 +2132,15 @@
             <option value="jpg">JPG / JPEG (Komprimiert)</option>
             <option value="gif">GIF (256 Farben quantized)</option>
             <option value="bmp">BMP (24-bit unkomprimiert)</option>
-              <option value="svg">SVG (Vektor, alle Ebenen)</option>
+            <option value="svg">SVG (Vektor, alle Ebenen)</option>
+            <option value="pdf">PDF (Vektor)</option>
+          </select>
+        </div>
+        <div class="form-group" id="exportPdfGroup" style="display:none;">
+          <label class="form-label" for="exportPdfPage">Seitengröße</label>
+          <select class="form-select" id="exportPdfPage">
+            <option value="a4">DIN A4 (Zeichnung eingepasst)</option>
+            <option value="sheet">Wie das Blatt</option>
           </select>
         </div>
         <div class="form-group" id="exportScaleGroup">
@@ -5685,14 +5696,398 @@
         toast('Größe geändert');
       });
 
+      // ==================== PDF-EXPORT (VEKTOR) ====================
+      // Formen und Pfade werden PDF-Pfade, Texte bleiben Text, Fotos werden als Bilder eingebettet.
+      // Zeichenbreiten (1/1000 em) der PDF-Standardschriften für WinAnsi 32–255; "278*2" = zweimal 278
+      const PDF_WIDTHS = {
+        'Helvetica': '278*2 355 556*2 889 667 191 333*2 389 584 278 333 278*2 556*10 278*2 584*3 556 1015 667*2 722*2 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667*2 611 278*3 469 556 333 556*2 500 556*2 278 556*2 222*2 500 222 833 556*4 333 500 278 556 500 722 500*3 334 260 334 584 350 556 350 222 556 333 1000 556*2 333 1000 667 333 1000 350 611 350*2 222*2 333*2 350 556 1000 333 1000 500 333 944 350 500 667 278 333 556*4 260 556 333 737 370 556 584 333 737 333 400 584 333*3 556 537 278 333*2 365 556 834*3 611 667*6 1000 722 667*4 278*4 722*2 778*5 584 778 722*4 667*2 611 556*6 889 500 556*4 278*4 556*7 584 611 556*4 500 556 500',
+        'Helvetica-Bold': '278 333 474 556*2 889 722 238 333*2 389 584 278 333 278*2 556*10 333*2 584*3 611 975 722*4 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667*2 611 333 278 333 584 556 333 556 611 556 611 556 333 611*2 278*2 556 278 889 611*4 389 556 333 611 556 778 556*2 500 389 280 389 584 350 556 350 278 556 500 1000 556*2 333 1000 667 333 1000 350 611 350*2 278*2 500*2 350 556 1000 333 1000 556 333 944 350 500 667 278 333 556*4 280 556 333 737 370 556 584 333 737 333 400 584 333*3 611 556 278 333*2 365 556 834*3 611 722*6 1000 722 667*4 278*4 722*2 778*5 584 778 722*4 667*2 611 556*6 889 556*5 278*4 611*7 584 611*5 556 611 556',
+        'Times-Roman': '250 333 408 500*2 833 778 180 333*2 500 564 250 333 250 278 500*10 278*2 564*3 444 921 722 667*2 722 611 556 722*2 333 389 722 611 889 722*2 556 722 667 556 611 722*2 944 722*2 611 333 278 333 469 500 333 444 500 444 500 444 333 500*2 278*2 500 278 778 500*4 333 389 278 500*2 722 500*2 444 480 200 480 541 350 500 350 333 500 444 1000 500*2 333 1000 556 333 889 350 611 350*2 333*2 444*2 350 500 1000 333 980 389 333 722 350 444 722 250 333 500*4 200 500 333 760 276 500 564 333 760 333 400 564 300*2 333 500 453 250 333 300 310 500 750*3 444 722*6 889 667 611*4 333*4 722*7 564 722*6 556 500 444*6 667 444*5 278*4 500*7 564 500*8',
+        'Times-Bold': '250 333 555 500*2 1000 833 278 333*2 500 570 250 333 250 278 500*10 333*2 570*3 500 930 722 667 722*2 667 611 778*2 389 500 778 667 944 722 778 611 778 722 556 667 722*2 1000 722*2 667 333 278 333 581 500 333 500 556 444 556 444 333 500 556 278 333 556 278 833 556 500 556*2 444 389 333 556 500 722 500*2 444 394 220 394 520 350 500 350 333 500*2 1000 500*2 333 1000 556 333 1000 350 667 350*2 333*2 500*2 350 500 1000 333 1000 389 333 722 350 444 722 250 333 500*4 220 500 333 747 300 500 570 333 747 333 400 570 300*2 333 556 540 250 333 300 330 500 750*3 500 722*6 1000 722 667*4 389*4 722*2 778*5 570 778 722*5 611 556 500*6 722 444*5 278*4 500 556 500*5 570 500 556*4 500 556 500',
+        'Times-Italic': '250 333 420 500*2 833 778 214 333*2 500 675 250 333 250 278 500*10 333*2 675*3 500 920 611*2 667 722 611*2 722*2 333 444 667 556 833 667 722 611 722 611 500 556 722 611 833 611 556*2 389 278 389 422 500 333 500*2 444 500 444 278 500*2 278*2 444 278 722 500*4 389*2 278 500 444 667 444*2 389 400 275 400 541 350 500 350 333 500 556 889 500*2 333 1000 500 333 944 350 556 350*2 333*2 556*2 350 500 889 333 980 389 333 667 350 389 556 250 389 500*4 275 500 333 760 276 500 675 333 760 333 400 675 300*2 333 500 523 250 333 300 310 500 750*3 500 611*6 889 667 611*4 333*4 722 667 722*5 675 722*5 556 611 500*7 667 444*5 278*4 500*7 675 500*5 444 500 444',
+        'Times-BoldItalic': '250 389 555 500*2 833 778 278 333*2 500 570 250 333 250 278 500*10 333*2 570*3 500 832 667*3 722 667*2 722 778 389 500 667 611 889 722*2 611 722 667 556 611 722 667 889 667 611*2 333 278 333 570 500 333 500*2 444 500 444 333 500 556 278*2 500 278 778 556 500*3 389*2 278 556 444 667 500 444 389 348 220 348 570 350 500 350 333 500*2 1000 500*2 333 1000 556 333 944 350 611 350*2 333*2 500*2 350 500 1000 333 1000 389 333 722 350 389 611 250 389 500*4 220 500 333 747 266 500 606 333 747 333 400 570 300*2 333 576 500 250 333 300*2 500 750*3 500 667*6 944 667*5 389*4 722*7 570 722*5 611*2 500*7 722 444*5 278*4 500 556 500*5 570 500 556*4 444 500 444'
+      };
+      const PDF_CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+      const pdfWidths = (font) => PDF_WIDTHS[font].split(' ').flatMap(s => { const [w, n = 1] = s.split('*').map(Number); return Array(n).fill(w); });
+
+      // Text als WinAnsi-Codes, oder null, wenn ein Zeichen in den Standardschriften fehlt
+      function winAnsi(text) {
+        const out = [];
+        for (const ch of text) {
+          const c = ch.codePointAt(0), hi = PDF_CP1252.indexOf(ch);
+          if (c === 0xad || (c >= 0x81 && c < 0xa0 && hi >= 0)) return null;
+          if ((c >= 32 && c < 127) || (c >= 0xa0 && c < 256)) out.push(c);
+          else if (hi >= 0) out.push(128 + hi);
+          else return null;
+        }
+        return out;
+      }
+
+      // JPEG unverändert übernehmen, wenn es ohne Umrechnung ins PDF passt
+      function jpegInfo(bytes) {
+        const u16 = (p) => bytes[p] << 8 | bytes[p + 1];
+        if (u16(0) !== 0xffd8) return null;
+        for (let p = 2; p + 9 < bytes.length && bytes[p] === 0xff;) {
+          const m = bytes[p + 1], len = u16(p + 2);
+          if (m === 0xff) { p++; continue; }
+          if (m === 0xe1 && String.fromCharCode(...bytes.subarray(p + 4, p + 8)) === 'Exif') {
+            const t = p + 10, le = bytes[t] === 0x49;
+            const r16 = (q) => le ? bytes[q] | bytes[q + 1] << 8 : u16(q);
+            const ifd = t + (le ? r16(t + 4) + r16(t + 6) * 65536 : r16(t + 4) * 65536 + r16(t + 6));
+            for (let i = 0, n = r16(ifd); i < n && i < 200; i++) {
+              const e = ifd + 2 + i * 12;
+              if (r16(e) === 0x112 && r16(e + 8) > 1) return null; // gedrehtes Foto
+            }
+          }
+          if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
+            const n = bytes[p + 9];
+            return m <= 0xc2 && (n === 1 || n === 3) ? { h: u16(p + 5), w: u16(p + 7), gray: n === 1 } : null;
+          }
+          p += 2 + len;
+        }
+        return null;
+      }
+
+      async function deflate(bytes) {
+        if (typeof CompressionStream === 'undefined') return null;
+        return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+      }
+
+      async function buildPdf(pageW, pageH, title) {
+        const enc = new TextEncoder();
+        const n = (v) => String(+(+v).toFixed(5));
+        const mat = (m) => [m.a, m.b, m.c, m.d, m.e, m.f].map(n).join(' ');
+
+        // ---- Objektverwaltung ----
+        const objs = []; // Index i = Objektnummer i + 1
+        const reserve = () => objs.push(null);
+        const setObj = (id, dict, stream) => { objs[id - 1] = { dict, stream }; return id; };
+        const addObj = (dict, stream) => setObj(reserve(), dict, stream);
+        const addStream = async (dict, data) => {
+          const raw = typeof data === 'string' ? enc.encode(data) : data;
+          const z = await deflate(raw);
+          return addObj(`<< ${dict} ${z ? '/Filter /FlateDecode ' : ''}/Length ${(z || raw).length} >>`, z || raw);
+        };
+        const res = { Font: {}, XObject: {}, ExtGState: {}, Pattern: {} };
+        // Nur die im Inhalt verwendeten Schriften, Bilder usw. eintragen
+        const resDict = (ops) => {
+          const used = new Set(Array.from(ops.matchAll(/\/([FXGP]\d+)\b/g), m => m[1]));
+          return `<< ${Object.entries(res).map(([kind, map]) => `/${kind} << ${Object.entries(map).filter(([a]) => used.has(a)).map(([a, b]) => `/${a} ${b}`).join(' ')} >>`).join(' ')} >>`;
+        };
+        const cache = new Map();
+        const once = async (key, make) => { if (!cache.has(key)) cache.set(key, await make()); return cache.get(key); };
+        const named = (kind, prefix, id) => {
+          const name = prefix + id;
+          res[kind][name] = `${id} 0 R`;
+          return '/' + name;
+        };
+
+        // ---- Koordinaten: Blatt (y nach unten) -> PDF-Seite (y nach oben) ----
+        const k = Math.min(pageW / state.docW, pageH / state.docH);
+        const base = new DOMMatrix([k, 0, 0, -k, (pageW - state.docW * k) / 2, pageH - (pageH - state.docH * k) / 2]);
+        const toDoc = new DOMMatrix(Array.from('abcdef', c => drawingLayer.getScreenCTM()[c])).inverse();
+        const ctm = (el) => { const m = el.getScreenCTM(); return toDoc.multiply(new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f])); };
+        const docBox = `0 0 ${n(state.docW)} ${n(state.docH)}`;
+        let rasterized = 0;
+
+        const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const color = (css) => {
+          const m = css.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
+          if (m) return { rgb: [m[1], m[2], m[3]].map(v => n(v / 255)).join(' '), a: m[4] === undefined ? 1 : +m[4] };
+          probe.canvas.width = probe.canvas.height = 1;
+          probe.fillStyle = css;
+          probe.fillRect(0, 0, 1, 1);
+          const d = probe.getImageData(0, 0, 1, 1).data;
+          return { rgb: [d[0], d[1], d[2]].map(v => n(v / 255)).join(' '), a: d[3] / 255 };
+        };
+        const alphaState = async (fill, stroke) => {
+          if (fill > 0.9995 && stroke > 0.9995) return '';
+          const id = await once(`gs${n(fill)}/${n(stroke)}`, () => addObj(`<< /Type /ExtGState /ca ${n(fill)} /CA ${n(stroke)} >>`));
+          return named('ExtGState', 'G', id) + ' gs\n';
+        };
+
+        // ---- Verläufe (nur aus geöffneten SVG-Dateien); null = nicht als Vektor darstellbar ----
+        async function gradient(url, el, m, inForm) {
+          const chain = [];
+          for (let g = document.getElementById(url); g && !chain.includes(g); g = document.getElementById((g.getAttribute('href') || g.getAttribute('xlink:href') || '').slice(1))) chain.push(g);
+          const g0 = chain[0];
+          if (!g0 || !/^(linear|radial)Gradient$/.test(g0.localName)) return null;
+          const attr = (key, def) => { const g = chain.find(c => c.hasAttribute(key)); return g ? g.getAttribute(key) : def; };
+          if (attr('spreadMethod', 'pad') !== 'pad') return null;
+          const user = attr('gradientUnits') === 'userSpaceOnUse';
+          const size = { x: state.docW, y: state.docH, r: Math.hypot(state.docW, state.docH) / Math.SQRT2 };
+          const len = (key, def, axis) => { const v = String(attr(key, def)); return v.endsWith('%') ? parseFloat(v) / 100 * (user ? size[axis] : 1) : parseFloat(v) || 0; };
+          const owner = chain.find(c => c.querySelector('stop'));
+          if (!owner) return null;
+          const stops = [];
+          for (const s of owner.querySelectorAll('stop')) {
+            const cs = getComputedStyle(s), c = color(cs.stopColor);
+            if (c.a * parseFloat(cs.stopOpacity) < 0.9995) return null;
+            const o = s.getAttribute('offset') || '0';
+            const at = Math.min(1, Math.max(stops.length ? stops[stops.length - 1].at : 0, parseFloat(o) / (o.includes('%') ? 100 : 1) || 0));
+            stops.push({ at, rgb: c.rgb });
+          }
+          if (stops[0].at > 0) stops.unshift({ at: 0, rgb: stops[0].rgb });
+          if (stops[stops.length - 1].at < 1) stops.push({ at: 1, rgb: stops[stops.length - 1].rgb });
+          if (stops.length === 1) stops.push({ at: 1, rgb: stops[0].rgb });
+          const part = (a, b) => `<< /FunctionType 2 /Domain [0 1] /C0 [${a.rgb}] /C1 [${b.rgb}] /N 1 >>`;
+          const segs = stops.slice(1).map((b, i) => [stops[i], b]).filter(([a, b]) => b.at > a.at);
+          const fn = `<< /FunctionType 3 /Domain [0 1] /Functions [${segs.map(([a, b]) => part(a, b)).join(' ')}] /Bounds [${segs.slice(1).map(([a]) => n(a.at)).join(' ')}] /Encode [${segs.map(() => '0 1').join(' ')}] >>`;
+          let coords, type;
+          if (g0.localName === 'linearGradient') {
+            type = 2;
+            coords = [len('x1', '0%', 'x'), len('y1', '0%', 'y'), len('x2', '100%', 'x'), len('y2', '0%', 'y')];
+          } else {
+            type = 3;
+            const cx = len('cx', '50%', 'x'), cy = len('cy', '50%', 'y');
+            coords = [len('fx', attr('cx', '50%'), 'x'), len('fy', attr('cy', '50%'), 'y'), len('fr', '0%', 'r'), cx, cy, len('r', '50%', 'r')];
+          }
+          let pm = inForm ? m : base.multiply(m);
+          if (!user) {
+            const b = el.getBBox();
+            if (!b.width || !b.height) return null;
+            pm = pm.multiply(new DOMMatrix([b.width, 0, 0, b.height, b.x, b.y]));
+          }
+          const own = chain.find(c => c.hasAttribute('gradientTransform'));
+          const gt = own && own.gradientTransform.baseVal.consolidate();
+          if (gt) { const q = gt.matrix; pm = pm.multiply(new DOMMatrix([q.a, q.b, q.c, q.d, q.e, q.f])); }
+          return addObj(`<< /Type /Pattern /PatternType 2 /Matrix [${mat(pm)}] /Shading << /ShadingType ${type} /ColorSpace /DeviceRGB /Coords [${coords.map(n).join(' ')}] /Function ${fn} /Extend [true true] >> >>`);
+        }
+
+        // Füllung und Kontur: { ops, fill, stroke } oder null
+        async function paint(el, cs, m, inForm) {
+          const side = async (css, op, upper) => {
+            if (css === 'none') return { on: false, ops: '', a: 1 };
+            const ref = css.match(/^url\(["']?#([^"')]+)["']?\)/);
+            if (ref) {
+              const id = await gradient(ref[1], el, m, inForm);
+              if (!id) return null;
+              return { on: true, a: op, ops: `/Pattern ${upper ? 'CS' : 'cs'} ${named('Pattern', 'P', id)} ${upper ? 'SCN' : 'scn'}\n` };
+            }
+            const c = color(css);
+            return { on: c.a * op > 0, a: c.a * op, ops: `${c.rgb} ${upper ? 'RG' : 'rg'}\n` };
+          };
+          const f = await side(cs.fill, parseFloat(cs.fillOpacity), false);
+          const s = await side(cs.stroke, parseFloat(cs.strokeOpacity), true);
+          if (!f || !s) return null;
+          const w = parseFloat(cs.strokeWidth) || 0;
+          if (!w) s.on = false;
+          let ops = await alphaState(f.on ? f.a : 1, s.on ? s.a : 1);
+          if (f.on) ops += f.ops;
+          if (s.on) {
+            const dash = cs.strokeDasharray === 'none' ? [] : (cs.strokeDasharray.match(/[\d.]+/g) || []).map(Number);
+            ops += `${s.ops}${n(w)} w ${{ round: 1, square: 2 }[cs.strokeLinecap] || 0} J ${{ round: 1, bevel: 2 }[cs.strokeLinejoin] || 0} j ${n(Math.max(1, parseFloat(cs.strokeMiterlimit) || 4))} M\n`;
+            if (dash.some(v => v > 0)) ops += `[${dash.map(n).join(' ')}] ${n(parseFloat(cs.strokeDashoffset) || 0)} d\n`;
+          }
+          return { ops, fill: f.on, stroke: s.on };
+        }
+
+        async function shape(el, cs, m, inForm) {
+          const subs = shapeToSubs(el);
+          if (!subs.length) return '';
+          const p = await paint(el, cs, m, inForm);
+          if (!p) return null;
+          if (el.localName === 'line') p.fill = false;
+          if (!p.fill && !p.stroke) return '';
+          const seg = (a, b) => isLineSeg(a, b) ? `${n(b.x)} ${n(b.y)} l\n` : `${[a.ox, a.oy, b.ix, b.iy, b.x, b.y].map(n).join(' ')} c\n`;
+          const d = subs.map(({ nodes, closed }) => {
+            let o = `${n(nodes[0].x)} ${n(nodes[0].y)} m\n`;
+            for (let i = 1; i < nodes.length; i++) o += seg(nodes[i - 1], nodes[i]);
+            const last = nodes[nodes.length - 1];
+            if (closed && !isLineSeg(last, nodes[0])) o += seg(last, nodes[0]);
+            return o + (closed ? 'h\n' : '');
+          }).join('');
+          const eo = cs.fillRule === 'evenodd' ? '*' : '';
+          return `q ${mat(m)} cm\n${p.ops}${d}${p.fill ? (p.stroke ? 'B' : 'f') + eo : 'S'}\nQ\n`;
+        }
+
+        async function textRuns(el, inForm) {
+          const leaf = !el.children.length;
+          if (!leaf && Array.from(el.childNodes).some(c => c.nodeType === 3 && c.data.trim())) return null;
+          if (['x', 'y', 'dx', 'dy', 'rotate'].some(a => /\S[\s,]+\S/.test(el.getAttribute(a) || '')) || el.hasAttribute('rotate') || el.hasAttribute('textLength')) return null;
+          if (!leaf) {
+            let out = '';
+            for (const c of el.children) {
+              if (c.localName === 'title' || c.localName === 'desc') continue;
+              const o = c.localName === 'tspan' ? await textRuns(c, inForm) : null;
+              if (o === null) return null;
+              out += o;
+            }
+            return out;
+          }
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility !== 'visible' || !el.getNumberOfChars()) return '';
+          if (!/^horizontal/.test(cs.writingMode) || cs.direction === 'rtl' || (el.localName === 'tspan' && +cs.opacity < 1)) return null;
+          let text = el.textContent;
+          text = /^pre/.test(cs.whiteSpace) || el.closest('[*|space="preserve"]') ? text.replace(/[\n\t]/g, ' ') : text.replace(/\s+/g, ' ').trim();
+          if (cs.textTransform === 'uppercase') text = text.toUpperCase();
+          const codes = winAnsi(text);
+          if (!codes) return null;
+          if (!codes.length) return '';
+          const fam = cs.fontFamily.toLowerCase();
+          const bold = parseInt(cs.fontWeight) >= 600, ital = cs.fontStyle !== 'normal';
+          const mono = /mono|courier|consol/.test(fam);
+          const serif = !mono && /(^|[^-])\bserif|times|georgia|garamond|palatino/.test(fam) && !/sans/.test(fam);
+          const style = serif ? (bold ? (ital ? '-BoldItalic' : '-Bold') : ital ? '-Italic' : '-Roman')
+            : (bold ? (ital ? '-BoldOblique' : '-Bold') : ital ? '-Oblique' : '');
+          const font = (mono ? 'Courier' : serif ? 'Times' : 'Helvetica') + style;
+          const widths = mono ? null : pdfWidths(font.replace(/Oblique$/, '').replace(/-$/, ''));
+          const size = parseFloat(cs.fontSize);
+          const natural = codes.reduce((s, c) => s + (widths ? widths[c - 32] : 600), 0) / 1000 * size;
+          const real = el.getComputedTextLength();
+          const id = await once('font' + font, () => addObj(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`));
+          const m = ctm(el.closest('text'));
+          const p = await paint(el.closest('text') === el ? el : el.closest('text'), cs, m, inForm);
+          if (!p) return null;
+          if (!p.fill && !p.stroke) return '';
+          const at = el.getStartPositionOfChar(0);
+          const hex = codes.map(c => c.toString(16).padStart(2, '0')).join('');
+          // Laufweite an die Schrift auf dem Bildschirm angleichen, damit die Breite gleich bleibt
+          return `q ${mat(m)} cm\n${p.ops}BT ${named('Font', 'F', id)} ${n(size)} Tf ${n(natural && real ? real / natural * 100 : 100)} Tz ${p.fill ? (p.stroke ? 2 : 0) : 1} Tr 1 0 0 -1 ${n(at.x)} ${n(at.y)} Tm <${hex}> Tj ET\nQ\n`;
+        }
+
+        // ---- Bilder ----
+        async function canvasImage(c) {
+          const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+          const px = c.width * c.height, rgb = new Uint8Array(px * 3), al = new Uint8Array(px);
+          let opaque = true;
+          for (let i = 0, q = 0, r = 0; i < px; i++, q += 4) {
+            rgb[r++] = data[q]; rgb[r++] = data[q + 1]; rgb[r++] = data[q + 2];
+            if ((al[i] = data[q + 3]) < 255) opaque = false;
+          }
+          const dict = `/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /BitsPerComponent 8`;
+          const mask = opaque ? 0 : await addStream(`${dict} /ColorSpace /DeviceGray`, al);
+          return addStream(`${dict} /ColorSpace /DeviceRGB${mask ? ` /SMask ${mask} 0 R` : ''}`, rgb);
+        }
+        const loadImage = (href) => once('img' + href, async () => {
+          const img = await loadImg(href);
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if (/^data:image\/jpe?g;base64,/i.test(href)) {
+            const bytes = Uint8Array.from(atob(href.slice(href.indexOf(',') + 1)), c => c.charCodeAt(0));
+            const j = jpegInfo(bytes);
+            if (j && j.w === w && j.h === h) {
+              return { w, h, id: addObj(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /BitsPerComponent 8 /ColorSpace /Device${j.gray ? 'Gray' : 'RGB'} /Filter /DCTDecode /Length ${bytes.length} >>`, bytes) };
+            }
+          }
+          return { w, h, id: await canvasImage(toCanvas(img)) };
+        });
+        async function image(el, m) {
+          const href = el.href.baseVal;
+          if (!href) return '';
+          const par = el.getAttribute('preserveAspectRatio') || 'xMidYMid';
+          if (par !== 'none' && !/^xMidYMid( meet)?$/.test(par)) return null;
+          const im = await loadImage(href);
+          let x = el.x.baseVal.value, y = el.y.baseVal.value;
+          let w = el.width.baseVal.value || im.w, h = el.height.baseVal.value || im.h;
+          if (par !== 'none') {
+            const s = Math.min(w / im.w, h / im.h);
+            x += (w - im.w * s) / 2; y += (h - im.h * s) / 2; w = im.w * s; h = im.h * s;
+          }
+          return `q ${mat(m.multiply(new DOMMatrix([w, 0, 0, -h, x, y + h])))} cm ${named('XObject', 'X', im.id)} Do Q\n`;
+        }
+
+        // Was PDF nicht direkt kennt (Filter, Masken, Emojis …), als scharfes Bild einbetten
+        async function raster(el) {
+          const r = el.getBoundingClientRect();
+          const pts = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(toDoc));
+          const b = boundsOf(pts), pad = 4 + Math.max(b.w, b.h) * 0.1;
+          const box = overlap({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }, { x: 0, y: 0, w: state.docW, h: state.docH });
+          if (!box) return '';
+          const s = Math.min(4, Math.sqrt(12e6 / (box.w * box.h)));
+          const w = Math.max(1, Math.round(box.w * s)), h = Math.max(1, Math.round(box.h * s));
+          const out = elSvg('svg', { width: w, height: h, viewBox: `${box.x} ${box.y} ${box.w} ${box.h}`, preserveAspectRatio: 'none' });
+          const defs = importedDefs.cloneNode(true);
+          defs.removeAttribute('id');
+          const wrap = elSvg('g', { transform: `matrix(${mat(ctm(el.parentNode))})` });
+          const cs = getComputedStyle(el.parentNode);
+          for (const key of ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'color']) {
+            wrap.style.setProperty(key, cs.getPropertyValue(key));
+          }
+          wrap.appendChild(el.cloneNode(true));
+          out.append(defs, wrap);
+          const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(out)], { type: 'image/svg+xml' }));
+          try {
+            const id = await canvasImage(toCanvas(await loadImg(url), w, h));
+            rasterized++;
+            return `q ${mat(new DOMMatrix([box.w, 0, 0, -box.h, box.x, box.y + box.h]))} cm ${named('XObject', 'X', id)} Do Q\n`;
+          } finally { URL.revokeObjectURL(url); }
+        }
+
+        const SHAPES = new Set(SHAPE_SEL.split(','));
+        const special = (cs) => [cs.filter, cs.clipPath, cs.maskImage || cs.mask, cs.markerStart, cs.markerMid, cs.markerEnd].some(v => v && !/^none\b/.test(v)) ||
+          (cs.mixBlendMode && cs.mixBlendMode !== 'normal');
+
+        async function draw(el, inForm = false) {
+          const tag = el.localName, cs = getComputedStyle(el);
+          if (['title', 'desc', 'metadata', 'defs', 'style', 'script'].includes(tag) || DEF_TAGS.has(tag.toLowerCase()) || cs.display === 'none') return '';
+          if (special(cs)) return raster(el);
+          const alpha = parseFloat(cs.opacity);
+          if (alpha <= 0) return '';
+          const group = alpha < 0.9995;
+          const before = rasterized;
+          let ops;
+          if (tag === 'g' || tag === 'a') {
+            ops = '';
+            for (const c of el.children) ops += await draw(c, inForm || group);
+          } else if (cs.visibility !== 'visible' && tag !== 'text') return '';
+          else if (SHAPES.has(tag)) ops = await shape(el, cs, ctm(el), inForm || group);
+          else if (tag === 'text') ops = await textRuns(el, inForm || group);
+          else if (tag === 'image') ops = await image(el, ctm(el));
+          else ops = null;
+          if (ops === null) return raster(el);
+          if (!group || !ops) return ops;
+          // Deckkraft gilt für das Objekt als Ganzes, nicht einzeln für Füllung und Kontur
+          const id = await addStream(`/Type /XObject /Subtype /Form /BBox [${docBox}] /Group << /S /Transparency >> /Resources ${resDict(ops)}`, ops);
+          return `q ${await alphaState(alpha, alpha)}${named('XObject', 'X', id)} Do Q\n`;
+        }
+
+        let content = `q ${mat(base)} cm\n${docBox} re W n\n`;
+        for (const l of getLayers()) content += await draw(l);
+        content += 'Q\n';
+
+        const contentId = await addStream('', content);
+        const pagesId = reserve();
+        const pageId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${n(pageW)} ${n(pageH)}] /Resources ${resDict(content)} /Contents ${contentId} 0 R /Group << /S /Transparency /CS /DeviceRGB >> >>`);
+        setObj(pagesId, `<< /Type /Pages /Kids [${pageId} 0 R] /Count 1 >>`);
+        const rootId = addObj(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+        const utf16 = Array.from({ length: title.length }, (_, i) => title.charCodeAt(i).toString(16).padStart(4, '0')).join('');
+        const infoId = addObj(`<< /Title <feff${utf16}> /Creator (Pixel Ink) >>`);
+
+        // ---- Datei zusammensetzen ----
+        const parts = [], offsets = [];
+        let pos = 0;
+        const put = (d) => { const u = typeof d === 'string' ? enc.encode(d) : d; parts.push(u); pos += u.length; };
+        put('%PDF-1.4\n');
+        put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+        objs.forEach(({ dict, stream }, i) => {
+          offsets.push(pos);
+          put(`${i + 1} 0 obj\n${dict}\n`);
+          if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); }
+          put('endobj\n');
+        });
+        const xref = pos;
+        put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}`);
+        put(`trailer\n<< /Size ${objs.length + 1} /Root ${rootId} 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+        return { blob: new Blob(parts, { type: 'application/pdf' }), rasterized };
+      }
+
+      const A4_PT = [595.276, 841.89];
+      const isA4Ratio = () => Math.abs(Math.max(state.docW, state.docH) / Math.min(state.docW, state.docH) / Math.SQRT2 - 1) < 0.01;
+      function pdfPageSize() {
+        if ($('exportPdfPage').value === 'a4') return state.docW > state.docH ? [A4_PT[1], A4_PT[0]] : A4_PT;
+        return [state.docW, state.docH].map(v => v * 72 / px.dpi);
+      }
+
       // ---------- Speichern ----------
       const showExport = () => {
         const f = $('exportFormat').value;
         $('jpgQualityGroup').style.display = f === 'jpg' ? 'flex' : 'none';
-        $('exportScaleGroup').style.display = f === 'svg' ? 'none' : 'flex';
+        $('exportPdfGroup').style.display = f === 'pdf' ? 'flex' : 'none';
+        $('exportScaleGroup').style.display = f === 'svg' || f === 'pdf' ? 'none' : 'flex';
         $('exportAlphaGroup').style.display = f === 'png' ? 'flex' : 'none';
         const k = exportScale();
         $('exportPx').textContent = f === 'svg' ? 'Vektordatei mit allen Ebenen, später weiter bearbeitbar'
+          : f === 'pdf' ? `Seite: ${pdfPageSize().map(v => (v / 72 * 2.54).toLocaleString('de-DE', { maximumFractionDigits: 1 })).join(' × ')} cm. Formen und Texte bleiben Vektoren, Fotos werden als Bilder eingebettet.`
           : `Ergebnis: ${Math.round(state.docW * k)} × ${Math.round(state.docH * k)} Pixel`;
       };
       // Sehr große Bilder so weit begrenzen, wie der Gerätespeicher es zulässt
@@ -5701,10 +6096,11 @@
         const raster = !!drawingLayer.querySelector('image');
         $('exportScale').value = raster ? '1' : '2';
         $('exportAlpha').checked = !!px.alpha;
+        $('exportPdfPage').value = isA4Ratio() ? 'a4' : 'sheet';
         showExport();
         openModal($('modalExport'));
       });
-      ['exportFormat', 'exportScale'].forEach(id => on(id, 'change', showExport));
+      ['exportFormat', 'exportScale', 'exportPdfPage'].forEach(id => on(id, 'change', showExport));
       on('jpgQualitySlider', 'input', (e) => { $('jpgQualValue').textContent = e.target.value + '%'; });
 
       on('btnConfirmExport', 'click', async () => {
@@ -5716,8 +6112,15 @@
           toast(`Gespeichert: ${name}`);
           return;
         }
-        setLoading(true, 'Bild wird erstellt…');
+        setLoading(true, f === 'pdf' ? 'PDF wird erstellt…' : 'Bild wird erstellt…');
         try {
+          if (f === 'pdf') {
+            const { blob, rasterized } = await buildPdf(...pdfPageSize(), name.slice(0, -4));
+            downloadBlob(blob, name);
+            toast(rasterized ? `Gespeichert: ${name} (${rasterized} Element${rasterized === 1 ? '' : 'e'} mit Effekten oder Sonderzeichen als Bild)` : `Gespeichert: ${name}`);
+            setLoading(false);
+            return;
+          }
           const c = await renderDrawing({ x: 0, y: 0, w: state.docW, h: state.docH }, exportScale(), f === 'png' && $('exportAlpha').checked);
           const blob = f === 'bmp' ? createBMPBlob(c) : f === 'gif' ? createGIFBlob(c)
             : await new Promise(res => c.toBlob(res, f === 'jpg' ? 'image/jpeg' : 'image/png', $('jpgQualitySlider').value / 100));
@@ -5726,7 +6129,7 @@
           toast(`Gespeichert: ${name}`);
         } catch (err) {
           console.error(err);
-          toast('Bild konnte nicht erstellt werden');
+          toast(f === 'pdf' ? 'PDF konnte nicht erstellt werden' : 'Bild konnte nicht erstellt werden');
         }
         setLoading(false);
       });
