@@ -21,6 +21,7 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 - Knotenbearbeitung: Punkte und Kurvengriffe verschieben, einfügen, löschen und vereinfachen
 - Ebenen anlegen, umbenennen, sortieren, ausblenden und sperren
 - Mehrere Objekte mit einem Auswahlrechteck markieren und gemeinsam bearbeiten
+- Größe frei oder mit gesperrtem Seitenverhältnis ändern
 - Farbpalette mit 120 Farben, freier Farbwahl und HEX-Eingabe
 - Rückgängig und Wiederholen, automatisches Speichern im Browser
 
