@@ -25,6 +25,23 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 - Farbpalette mit 120 Farben, freier Farbwahl und HEX-Eingabe
 - Rückgängig und Wiederholen, automatisches Speichern im Browser
 
+## Tastaturkürzel
+
+| Kürzel | Wirkung |
+| --- | --- |
+| Strg+A | Alle Objekte markieren |
+| Strg+C / Strg+X / Strg+V | Kopieren / Ausschneiden / Einfügen |
+| Strg+D | Duplizieren |
+| Entf | Löschen |
+| Strg+Z / Strg+Y | Rückgängig / Wiederholen |
+| Alt+N | Neues Blatt (Strg+N behalten die meisten Browser für ein neues Fenster) |
+| Strg+O / Strg+S | Öffnen / Speichern |
+| Strg+M | Verschieben |
+| Pfeiltasten | Auswahl um 1 Pixel oder 1 mm bewegen, mit Umschalt zehnfach |
+| Enter / Esc | Bézier-Pfad abschließen / abbrechen, Fenster schließen, Auswahl aufheben |
+| A, N, S, B, R, K, L, T | Auswahl, Knoten, Stift, Bézier, Rechteck, Kreis, Linie, Text |
+| + / - / 0 / 1 | Vergrößern / Verkleinern / Einpassen / 100 % |
+
 ## Starten
 
 `index.html` herunterladen und in einem aktuellen Browser öffnen. Eine Installation ist nicht nötig.

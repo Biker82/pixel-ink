@@ -2186,6 +2186,18 @@
   </div>
 
   <!-- 4. Clipboard Fallback Modal -->
+  <div class="modal-overlay" id="modalOpenFile">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Datei öffnen</div>
+        <button class="modal-close" data-close="modalOpenFile">&times;</button>
+      </div>
+      <div class="modal-body">
+        <button class="btn btn-primary" id="btnOpenFile" style="height:44px; justify-content:center;">Bild, PDF oder SVG auswählen (Enter)</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="modalClipboard">
     <div class="modal-card">
       <div class="modal-header">
@@ -5122,11 +5134,6 @@
       on('pill-del', 'click', deleteSelected);
       on('pill-copy', 'click', copySelected);
       // Mit angeschlossener Tastatur: Strg+C (Strg+V kommt als paste-Ereignis an)
-      document.addEventListener('keydown', (e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-        const k = e.key.toLowerCase();
-        if (k === 'c' && (px.sel || getSelection().length)) { e.preventDefault(); copyAny(); }
-      });
       on('pill-nodes', 'click', () => { setTool('node'); haptic(8); });
       on('pill-front', 'click', () => { if (reorderSelection(true)) toast('Nach vorne geholt'); });
       on('pill-lock', 'click', () => {
@@ -5591,9 +5598,141 @@
       ['tbPaste', 'btnWelcomePaste'].forEach(id => on(id, 'click', pasteAny));
       on('btnPasteOwn', 'click', () => { closeModal($('modalClipboard')); pasteClipboard(); });
 
+      // ==================== TASTATURKÜRZEL ====================
+      const isTyping = (el) => el.tagName === 'TEXTAREA' ||
+        (el.tagName === 'INPUT' && !/^(range|checkbox|radio|color|file|button)$/.test(el.type));
+
+      function selectAll() {
+        if (state.tool !== 'select') setTool('select');
+        const ids = Array.from(drawingLayer.querySelectorAll('g.vec-obj'))
+          .filter(g => !objLocked(g) && !objHidden(g))
+          .map(g => g.getAttribute('data-id'));
+        selectMany(ids);
+        if (!ids.length) toast('Keine Objekte zum Markieren');
+      }
+
+      function cutSelected() {
+        if (!getSelection().length || selectionBlocked()) return;
+        copySelected();
+        deleteSelected();
+      }
+
+      function openFilePicker() {
+        if (!navigator.userActivation || navigator.userActivation.isActive) { $('fileInput').click(); return; }
+        openModal($('modalOpenFile'));
+        setTimeout(() => $('btnOpenFile').focus(), 80);
+      }
+      on('btnOpenFile', 'click', () => { closeModal($('modalOpenFile')); $('fileInput').click(); });
+
+      const press = (id) => () => $(id).click();
+      const tool = (name) => () => document.querySelector(`[data-tool="${name}"]`).click();
+      const drawingPath = () => state.tool === 'bezier' && state.bezierNodes.length > 0;
+      const editingNodes = () => state.tool === 'node' && ne.el;
+      const undo = () => { if (drawingPath()) $('bez-undo').click(); else $('tbUndo').click(); };
+      const remove = () => {
+        if (drawingPath()) $('bez-undo').click();
+        else if (editingNodes()) nodeOps.del();
+        else deleteSelected();
+      };
+      // Browser geben Strg+N in normalen Fenstern nicht weiter, deshalb zusätzlich Alt+N
+      const shortcuts = {
+        'strg+a': selectAll, 'strg+c': copyAny, 'strg+x': cutSelected, 'strg+d': duplicateSelected,
+        'strg+n': press('tbNew'), 'alt+n': press('tbNew'), 'strg+o': openFilePicker, 'strg+s': press('tbSave'),
+        'strg+z': undo, 'strg+y': press('tbRedo'), 'strg+shift+z': press('tbRedo'), 'strg+m': tool('pan'),
+        'entf': remove,
+        'a': tool('select'), 'n': tool('node'), 's': tool('freehand'), 'b': tool('bezier'), 'r': tool('rect'),
+        'k': tool('ellipse'), 'l': tool('line'), 't': tool('text'),
+        '+': press('zoomInBtn'), '-': press('zoomOutBtn'), '1': press('zoomText'), '0': press('zoomFitBtn')
+      };
+      // Diese Kürzel gelten auch, während ein Eingabefeld aktiv ist
+      const inFields = /^(strg\+[nosm]|alt\+n)$/;
+
+      // Anzeige beim Überfahren der Knöpfe mit der Maus
+      Object.entries({
+        '#tbNew': 'Alt+N', '#tbOpen': 'Strg+O', '#tbPaste': 'Strg+V', '#tbSave': 'Strg+S',
+        '#tbUndo': 'Strg+Z', '#tbRedo': 'Strg+Y', '#tbModePan': 'Strg+M', '#tbCopy': 'Strg+C',
+        '#pill-copy': 'Strg+C', '#pill-dup': 'Strg+D', '#pill-del': 'Entf',
+        '#bez-finish': 'Enter', '#bez-undo': 'Strg+Z', '#bez-cancel': 'Esc',
+        '[data-tool="select"]': 'A, alles markieren: Strg+A', '[data-tool="node"]': 'N', '[data-tool="freehand"]': 'S',
+        '[data-tool="bezier"]': 'B', '[data-tool="rect"]': 'R', '[data-tool="ellipse"]': 'K',
+        '[data-tool="line"]': 'L', '[data-tool="text"]': 'T',
+        '#zoomInBtn': '+', '#zoomOutBtn': '-', '#zoomText': '1', '#zoomFitBtn': '0'
+      }).forEach(([sel, key]) => {
+        const b = document.querySelector(sel);
+        const names = { 'pill-dup': 'Duplizieren', 'pill-del': 'Löschen', 'bez-finish': 'Pfad abschließen',
+          'bez-undo': 'Letzten Punkt entfernen', 'bez-cancel': 'Pfad abbrechen', zoomFitBtn: 'Blatt einpassen' };
+        b.title = `${names[b.id] || b.title || (b.querySelector('span') || b).textContent.trim()} (${key})`;
+      });
+
+      // Pfeiltasten: Auswahl verschieben, gedrückt halten ergibt nur einen Schritt für „Zurück“
+      let nudged = false;
+      const endNudge = () => { if (nudged) { nudged = false; pushHistory(); syncInputsFromSelection(); } };
+      function nudge(dx, dy, far) {
+        if (selectionBlocked()) return;
+        const step = (px.unit === 'px' ? 1 : 1 / (px.unit === 'mm' ? unitFactor() : unitFactor() * 10)) * (far ? 10 : 1);
+        const objs = editableSelection();
+        objs.forEach(g => { const t = getT(g); setT(g, { ...t, tx: t.tx + dx * step, ty: t.ty + dy * step }); });
+        if (objs.length) { nudged = true; renderSelection(); }
+      }
+      const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      document.addEventListener('keyup', (e) => { if (arrows[e.key]) endNudge(); });
+      document.addEventListener('pointerdown', endNudge, true);
+      window.addEventListener('blur', endNudge);
+
+      // Esc: das Oberste schließen oder abbrechen
+      function escape() {
+        const modal = document.querySelector('.modal-overlay.active');
+        if (modal) { modal.querySelector('.modal-close').click(); return; }
+        if ($('modal-text').classList.contains('open')) { $('txt-cancel').click(); return; }
+        if ($('modal-rename').classList.contains('open')) { $('ren-cancel').click(); return; }
+        if (openSheetEl) closeSheets();
+        else if (drawingPath()) $('bez-cancel').click();
+        else if (px.sel) px.setRegion(null);
+        else if (getSelection().length) selectObj(null);
+      }
+
+      document.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.defaultPrevented) return;
+        const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
+        const alt = e.altKey && !e.ctrlKey && !e.metaKey;
+        if (e.key === 'Escape') {
+          if (!(e.target.closest && e.target.closest('#modalPdfPages')) && !state.pointers.size) escape();
+          return;
+        }
+        const name = e.key === 'Delete' || e.key === 'Backspace' ? 'entf'
+          : alt && e.code === 'KeyN' ? 'n' : e.key.toLowerCase();
+        const letter = /^[a-z]$/.test(name);
+        const combo = (ctrl ? 'strg+' : '') + (alt ? 'alt+' : '') + (e.shiftKey && letter ? 'shift+' : '') + name;
+        const field = isTyping(e.target);
+        const blocked = document.querySelector('.modal-overlay.active, .iw-modal.open') || state.pointers.size;
+        if (inFields.test(combo)) {
+          e.preventDefault(); // sonst öffnet oder speichert der Browser selbst eine Seite
+          if (blocked || e.repeat) return;
+          if (field) e.target.blur();
+          endNudge();
+          shortcuts[combo]();
+          return;
+        }
+        if (blocked || field || e.target.tagName === 'SELECT') return;
+        const dir = arrows[e.key];
+        if (dir && !ctrl && !alt) {
+          if (e.target.type === 'range' || state.tool === 'node' || !getSelection().length) return;
+          e.preventDefault();
+          nudge(...dir, e.shiftKey);
+          return;
+        }
+        if (e.key === 'Enter' && drawingPath()) { e.preventDefault(); $('bez-finish').click(); return; }
+        const run = Object.hasOwn(shortcuts, combo) && shortcuts[combo];
+        if (!run) return;
+        e.preventDefault();
+        if (e.repeat && !/^(strg\+(shift\+)?[zy]|[+-])$/.test(combo)) return;
+        endNudge();
+        run();
+      });
+
       document.addEventListener('paste', (e) => {
         const box = e.target.id === 'clipboardPasteBox';
-        if (!box && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+        if (!box && isTyping(e.target)) return;
         e.preventDefault();
         const data = e.clipboardData, last = px.lastCopy;
         const done = () => closeModal($('modalClipboard'));
