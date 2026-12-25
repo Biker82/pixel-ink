@@ -2194,11 +2194,12 @@
       </div>
       <div class="modal-body">
         <div style="font-size:12.5px; color:var(--text-muted);">
-          Drücke <b>Strg + V</b> oder füge ein Bild in das Textfeld unten ein (auf Android lange drücken -> Einfügen):
+          Der Browser gibt das zuletzt Kopierte nicht direkt frei. Drücke <b>Strg + V</b>, auf dem Handy lange ins Feld tippen und „Einfügen“ wählen:
         </div>
         <textarea id="clipboardPasteBox" class="form-input" style="height: 100px; padding:10px; resize:none;" placeholder="Hier einfügen..."></textarea>
       </div>
       <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnPasteOwn">Objekt aus Pixel Ink einfügen</button>
         <button class="btn btn-secondary" data-close="modalClipboard">Schließen</button>
       </div>
     </div>
@@ -2419,6 +2420,7 @@
 
       // PixelStudio-Teil: Bildbereich, Einheiten, Willkommenskarte. Funktionen werden unten ergänzt.
       const px = { unit: 'px', dpi: 300, sel: null, drag: null, alpha: false, welcome: true, lastCopy: null, regionBlob: null };
+      // lastCopy = { kind: 'objects' | 'pixel', synced } für die letzte Kopie aus Pixel Ink, solange das Fenster aktiv blieb
       try { const u = JSON.parse(localStorage.getItem('pixelstudio_units')); if (u) [px.unit, px.dpi] = u; } catch {}
       const unitFactor = () => px.unit === 'cm' ? 2.54 / px.dpi : px.unit === 'mm' ? 25.4 / px.dpi : 1;
       const formatVal = (v) => px.unit === 'px' ? `${Math.round(v)} px` : `${(v * unitFactor()).toFixed(2)} ${px.unit}`;
@@ -2447,10 +2449,10 @@
 
       // Zwischenablage: { items: [SVG-Text], defs: [SVG-Text], pastes }
       const CLIP_KEY = 'inkweb_mobile_clipboard';
-      const clip = { items: [], defs: [], pastes: 0 };
+      const clip = { items: [], defs: [], pastes: 0, id: '' };
       try {
         const saved = JSON.parse(localStorage.getItem(CLIP_KEY));
-        if (saved && Array.isArray(saved.items)) Object.assign(clip, { items: saved.items, defs: saved.defs || [] });
+        if (saved && Array.isArray(saved.items)) Object.assign(clip, { items: saved.items, defs: saved.defs || [], id: saved.id || '' });
       } catch {}
 
       // ==================== DOM ====================
@@ -4780,16 +4782,36 @@
         });
         clip.defs = referencedDefs(clip.items.join(''));
         clip.pastes = 0;
-        px.lastCopy = 'objects';
+        clip.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        rememberCopy('objects', () => navigator.clipboard.writeText(clipText())).catch(() => {});
         // Bis 1 MB merken, damit Einfügen auch nach einem Neustart geht
         try {
-          const json = JSON.stringify({ items: clip.items, defs: clip.defs });
+          const json = JSON.stringify({ items: clip.items, defs: clip.defs, id: clip.id });
           if (json.length < 1e6) localStorage.setItem(CLIP_KEY, json);
           else localStorage.removeItem(CLIP_KEY);
         } catch {}
         updateFloatingPills();
         haptic(10);
         toast(objs.length > 1 ? `${objs.length} Objekte kopiert` : 'Objekt kopiert');
+      }
+
+      // Kopierte Objekte liegen auch in der Zwischenablage des Geräts. Nur so ist beim Einfügen
+      // erkennbar, ob inzwischen in einem anderen Programm etwas Neueres kopiert wurde.
+      function clipText() {
+        const out = elSvg('svg', { width: state.docW, height: state.docH, viewBox: `0 0 ${state.docW} ${state.docH}`, 'data-pixel-ink': clip.id });
+        if (clip.defs.length) {
+          const d = elSvg('defs');
+          d.append(...clip.defs.flatMap(parseSvgNodes));
+          out.appendChild(d);
+        }
+        out.append(...clip.items.flatMap(parseSvgNodes));
+        const text = new XMLSerializer().serializeToString(out);
+        return text.length < 3e5 ? text : `<svg data-pixel-ink="${clip.id}"/>`;
+      }
+      function rememberCopy(kind, write) {
+        const last = px.lastCopy = { kind, synced: false };
+        try { return write().then(() => { last.synced = true; }); }
+        catch (err) { return Promise.reject(err); }
       }
 
       function pasteClipboard() {
@@ -5509,16 +5531,17 @@
       });
 
       // ---------- Kopieren & Einfügen ----------
-      // px.lastCopy merkt, ob zuletzt Objekte (in InkWeb) oder ein Bildbereich kopiert wurde.
-      // Nach einem App-Wechsel hat die Zwischenablage des Geräts wieder Vorrang.
-      document.addEventListener('visibilitychange', () => { if (document.hidden) px.lastCopy = null; });
+      // Maßgeblich ist die Zwischenablage des Geräts. Die eigene Kopie zählt nur, wenn sie dort steht
+      // oder das Fenster seit dem Kopieren nicht verlassen wurde.
+      const forgetCopy = () => { px.lastCopy = null; };
+      window.addEventListener('blur', forgetCopy);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) forgetCopy(); });
 
       async function copyRegion() {
         const make = renderDrawing(px.sel, 1, px.alpha).then(c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('leer')), 'image/png')));
-        px.lastCopy = 'pixel';
-        make.then(b => { px.regionBlob = b; }).catch(() => {});
+        px.regionBlob = make;
         try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': make })]);
+          await rememberCopy('pixel', () => navigator.clipboard.write([new ClipboardItem({ 'image/png': make })]));
           toast('Bereich kopiert');
         } catch {
           try { await make; toast('Bereich kopiert (nur innerhalb dieser App)'); }
@@ -5527,32 +5550,61 @@
       }
       function copyAny() { if (px.sel) copyRegion(); else copySelected(); }
 
+      function pasteOwn(kind) {
+        if (kind === 'pixel') px.regionBlob.then(b => openImageBlob(b, 'Ausschnitt')).catch(() => toast('Einfügen nicht möglich'));
+        else pasteClipboard();
+      }
+      // Text aus der Zwischenablage: eigene Objekte oder SVG-Code; false = nichts zum Einfügen
+      function pasteText(text) {
+        const head = text.slice(0, 2000);
+        const own = head.match(/^<svg[^>]* data-pixel-ink="(\w+)"/);
+        if (own && own[1] === clip.id && clip.items.length) { pasteClipboard(); return true; }
+        if (own && text.endsWith(`"${own[1]}"/>`) && !text.includes('viewBox')) return false; // große Kopie aus einem anderen Tab
+        if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(head)) return false;
+        importSvgText(text.trim());
+        return true;
+      }
+
       async function pasteAny() {
-        if (px.lastCopy === 'objects' && clip.items.length) { pasteClipboard(); return; }
-        if (px.lastCopy === 'pixel' && px.regionBlob) { openImageBlob(px.regionBlob, 'Ausschnitt'); return; }
+        const last = px.lastCopy;
+        let granted = false;
+        try { granted = (await navigator.permissions.query({ name: 'clipboard-read' })).state === 'granted'; } catch {}
+        // Ohne dauerhafte Erlaubnis würde der Browser bei jedem Einfügen nachfragen
+        if (last && !(last.synced && granted)) { pasteOwn(last.kind); return; }
         try {
-          for (const item of await navigator.clipboard.read()) {
+          const items = await navigator.clipboard.read();
+          for (const item of items) {
             const type = item.types.find(t => t.startsWith('image/'));
-            if (type) { openImageBlob(await item.getType(type), 'Eingefügt'); return; }
+            if (type) { openAnyFile(new File([await item.getType(type)], 'Eingefügt', { type })); return; }
+          }
+          for (const item of items) {
+            if (item.types.includes('text/plain') && pasteText(await (await item.getType('text/plain')).text())) return;
           }
         } catch {}
-        if (clip.items.length) pasteClipboard();
-        else openModal($('modalClipboard'));
+        // Dateien und gesperrte Zwischenablagen kann nur Strg+V bzw. langes Drücken einfügen
+        $('btnPasteOwn').style.display = clip.items.length ? '' : 'none';
+        $('clipboardPasteBox').value = '';
+        openModal($('modalClipboard'));
+        setTimeout(() => $('clipboardPasteBox').focus(), 80);
       }
       on('tbCopy', 'click', copyAny);
       ['tbPaste', 'btnWelcomePaste'].forEach(id => on(id, 'click', pasteAny));
+      on('btnPasteOwn', 'click', () => { closeModal($('modalClipboard')); pasteClipboard(); });
 
       document.addEventListener('paste', (e) => {
         const box = e.target.id === 'clipboardPasteBox';
         if (!box && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-        const item = Array.from(e.clipboardData ? e.clipboardData.items : []).find(i => i.type.startsWith('image/'));
-        const useObjects = px.lastCopy === 'objects' && clip.items.length && !box;
-        if (item && !useObjects) {
-          e.preventDefault();
-          closeModal($('modalClipboard'));
-          openImageBlob(item.getAsFile(), 'Eingefügt');
-        } else if (!box && px.lastCopy === 'pixel' && px.regionBlob) openImageBlob(px.regionBlob, 'Ausschnitt');
-        else if (!box && clip.items.length) pasteClipboard();
+        e.preventDefault();
+        const data = e.clipboardData, last = px.lastCopy;
+        const done = () => closeModal($('modalClipboard'));
+        if (last && !last.synced) { done(); pasteOwn(last.kind); return; }
+        const files = Array.from(data ? data.items : []).filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+        const file = files.find(f => f.type.startsWith('image/') || isPdfFile(f) || /\.svg$/i.test(f.name));
+        const text = data ? data.getData('text/plain') : '';
+        if (file) { done(); openAnyFile(/^image\.\w+$/.test(file.name) ? new File([file], 'Eingefügt', { type: file.type }) : file); }
+        else if (pasteText(text)) done();
+        else if (!box && !text && !files.length && clip.items.length) pasteClipboard();
+        else toast('Das zuletzt Kopierte ist kein Bild und keine Zeichnung');
       });
 
       // ---------- Zeichnung als Pixelbild rendern ----------
