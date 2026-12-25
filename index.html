@@ -1570,6 +1570,10 @@
     </div>
 
     <div class="toolbar-container" id="toolbar">
+      <button class="tb-btn" id="tbNew" title="Neues leeres Blatt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 11v6M9 14h6"></path></svg>
+        <span class="lbl">Neu</span><span class="lbl-s">Neu</span>
+      </button>
       <button class="tb-btn" id="tbOpen" title="Bild, PDF oder SVG öffnen">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
         <span class="lbl">Öffnen</span><span class="lbl-s">Öffnen</span>
@@ -1867,7 +1871,6 @@
       </div>
 
       <button id="btn-grid" class="action-tile" style="justify-content:center;">▦ Raster ausblenden</button>
-      <button id="act-reset-all" class="action-tile danger" style="justify-content:center;">🗑️ Neues leeres Blatt</button>
     </div>
   </section>
 
@@ -5171,7 +5174,10 @@
         px.welcome = false;
         fitToScreen(); pushHistory(); closeSheets();
       });
-      on('act-reset-all', 'click', () => {
+      on('tbNew', 'click', () => {
+        const had = hasObjects();
+        state.bezierNodes = [];
+        renderBezierPreview();
         drawingLayer.textContent = '';
         importedDefs.textContent = '';
         state.activeLayerId = null;
@@ -5184,7 +5190,7 @@
         fitToScreen();
         pushHistory();
         closeSheets();
-        toast('Zeichenfläche zurückgesetzt');
+        toast(had ? 'Neues Blatt. „Zurück“ holt die Zeichnung wieder.' : 'Neues leeres Blatt');
       });
 
       // Farbe & Kontur Sheet: 'input' = Vorschau, 'change' = ein Schritt für Rückgängig
