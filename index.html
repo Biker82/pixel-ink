@@ -1851,16 +1851,17 @@
       <div>
         <span class="field-label">Blattgröße (Inhalt bleibt unverändert)</span>
         <div class="grid-2">
-          <button class="action-tile preset-doc" data-w="794" data-h="1123">DIN A4 Hoch</button>
-          <button class="action-tile preset-doc" data-w="1123" data-h="794">DIN A4 Quer</button>
+          <button class="action-tile preset-doc" data-mm="210x297">DIN A4 Hoch</button>
+          <button class="action-tile preset-doc" data-mm="297x210">DIN A4 Quer</button>
           <button class="action-tile preset-doc" data-w="1080" data-h="1080">Quadrat 1080</button>
           <button class="action-tile preset-doc" data-w="1080" data-h="1920">Smartphone 9:16</button>
           <button class="action-tile preset-doc" id="preset-screen" style="grid-column:1 / -1;">Mein Display</button>
         </div>
         <div class="row" style="margin-top:8px;">
-          <input id="doc-w-inp" type="number" class="text-input" value="1080" min="1" max="16000" placeholder="Breite">
+          <input id="doc-w-inp" type="number" class="text-input" step="any" inputmode="decimal" aria-label="Breite" placeholder="Breite">
           <span>×</span>
-          <input id="doc-h-inp" type="number" class="text-input" value="1080" min="1" max="16000" placeholder="Höhe">
+          <input id="doc-h-inp" type="number" class="text-input" step="any" inputmode="decimal" aria-label="Höhe" placeholder="Höhe">
+          <span class="lbl-unit">px</span>
           <button id="btn-apply-docsize" class="action-tile" style="padding:8px 14px;">OK</button>
         </div>
       </div>
@@ -1965,12 +1966,12 @@
       </div>
       <div class="grid-3">
         <div>
-          <span class="field-label">Breite</span>
-          <input id="tr-w" type="number" class="text-input">
+          <span class="field-label">Breite (<span class="lbl-unit">px</span>)</span>
+          <input id="tr-w" type="number" step="any" inputmode="decimal" class="text-input">
         </div>
         <div>
-          <span class="field-label">Höhe</span>
-          <input id="tr-h" type="number" class="text-input">
+          <span class="field-label">Höhe (<span class="lbl-unit">px</span>)</span>
+          <input id="tr-h" type="number" step="any" inputmode="decimal" class="text-input">
         </div>
         <div>
           <span class="field-label">Drehung °</span>
@@ -2000,8 +2001,8 @@
           </select>
         </div>
         <div>
-          <span class="field-label">Größe (px)</span>
-          <input id="txt-size" type="number" class="text-input" value="48" min="10" max="300">
+          <span class="field-label">Größe (<span class="lbl-unit">px</span>)</span>
+          <input id="txt-size" type="number" class="text-input" step="any" inputmode="decimal">
         </div>
       </div>
       <div class="row" style="justify-content:flex-end;">
@@ -2415,6 +2416,31 @@
 
       // PixelStudio-Teil: Bildbereich, Einheiten, Willkommenskarte. Funktionen werden unten ergänzt.
       const px = { unit: 'px', dpi: 300, sel: null, drag: null, alpha: false, welcome: true, lastCopy: null, regionBlob: null };
+      try { const u = JSON.parse(localStorage.getItem('pixelstudio_units')); if (u) [px.unit, px.dpi] = u; } catch {}
+      const unitFactor = () => px.unit === 'cm' ? 2.54 / px.dpi : px.unit === 'mm' ? 25.4 / px.dpi : 1;
+      const formatVal = (v) => px.unit === 'px' ? `${Math.round(v)} px` : `${(v * unitFactor()).toFixed(2)} ${px.unit}`;
+      // Feine Maße wie Konturbreite brauchen eine Nachkommastelle mehr
+      const fineVal = (v) => +(v * unitFactor()).toFixed(px.unit === 'cm' ? 3 : px.unit === 'mm' ? 2 : 1);
+      // Maßfelder zeigen die gewählte Einheit und merken sich den genauen Pixelwert,
+      // damit ein unverändertes Feld durch Rundung nichts verschiebt
+      const setField = (id, v, digits = px.unit === 'px' ? 0 : 2) => {
+        const f = $(id);
+        f.value = +(v * unitFactor()).toFixed(digits);
+        f.dataset.px = v;
+        f.dataset.shown = f.value;
+      };
+      const getField = (id) => {
+        const f = $(id);
+        return f.value === f.dataset.shown ? +f.dataset.px : parseFloat(f.value) / unitFactor();
+      };
+      const syncDocFields = () => { setField('doc-w-inp', state.docW); setField('doc-h-inp', state.docH); };
+      const syncFontField = (v) => setField('txt-size', v, px.unit === 'cm' ? 3 : px.unit === 'mm' ? 2 : 0);
+      function syncUnits() {
+        syncFontField(+$('txt-size').dataset.px || 48);
+        document.querySelectorAll('.lbl-unit').forEach(l => { l.textContent = px.unit; });
+        syncDocFields();
+        syncInputsFromSelection();
+      }
 
       // Zwischenablage: { items: [SVG-Text], defs: [SVG-Text], pastes }
       const CLIP_KEY = 'inkweb_mobile_clipboard';
@@ -2519,8 +2545,7 @@
           el.setAttribute('width', state.docW);
           el.setAttribute('height', state.docH);
         });
-        $('doc-w-inp').value = state.docW;
-        $('doc-h-inp').value = state.docH;
+        syncDocFields();
         if (px.sel) px.setRegion(null);
       }
 
@@ -4530,9 +4555,9 @@
         $('ind-fill').style.background = fill || 'transparent';
         $('ind-stroke').style.borderColor = stroke || 'transparent';
         $('inp-sw').value = sw;
-        $('lbl-sw').textContent = +sw.toFixed(1) + ' px';
+        $('lbl-sw').textContent = `${fineVal(sw).toLocaleString('de-DE', { maximumFractionDigits: 3 })} ${px.unit}`;
         $('inp-rx').value = rx;
-        $('lbl-rx').textContent = Math.round(rx);
+        $('lbl-rx').textContent = `${fineVal(rx).toLocaleString('de-DE', { maximumFractionDigits: 3 })} ${px.unit}`;
         $('inp-op').value = Math.round(op * 100);
         $('lbl-op').textContent = Math.round(op * 100) + '%';
       }
@@ -4544,8 +4569,8 @@
         if (!g) return;
         const t = getT(g);
         const b = getBBox(g);
-        $('tr-w').value = Math.round(b.width * Math.abs(t.sx));
-        $('tr-h').value = Math.round(b.height * Math.abs(t.sy));
+        setField('tr-w', b.width * Math.abs(t.sx));
+        setField('tr-h', b.height * Math.abs(t.sy));
         $('tr-rot').value = Math.round(t.rot);
       }
 
@@ -4823,7 +4848,7 @@
         state.pendingTextPos = pos || null;
         $('txt-input').value = el ? el.textContent : '';
         if (el) {
-          $('txt-size').value = Math.round(parseFloat(getComputedStyle(el).fontSize)) || 48;
+          syncFontField(parseFloat(getComputedStyle(el).fontSize) || 48);
           const font = el.getAttribute('font-family');
           if (Array.from($('txt-font').options).some(o => o.value === font)) $('txt-font').value = font;
         }
@@ -4834,7 +4859,8 @@
       function commitText() {
         const val = $('txt-input').value.trim();
         $('modal-text').classList.remove('open');
-        const attrs = { 'font-family': $('txt-font').value, 'font-size': parseInt($('txt-size').value) || 48 };
+        const attrs = { 'font-family': $('txt-font').value, 'font-size': +Math.max(1, getField('txt-size') || 48).toFixed(2) };
+        syncFontField(attrs['font-size']);
         const el = state.editingText;
         state.editingText = null;
         if (!val) return;
@@ -5128,7 +5154,11 @@
 
       document.querySelectorAll('.preset-doc').forEach(btn => {
         btn.addEventListener('click', () => {
-          setDocSize(parseInt(btn.dataset.w), parseInt(btn.dataset.h));
+          if (btn.dataset.mm) { // DIN-Formate in echter Größe bei der eingestellten Auflösung
+            const [w, h] = btn.dataset.mm.split('x').map(v => v / 25.4 * px.dpi);
+            const k = Math.min(1, 16000 / Math.max(w, h));
+            setDocSize(w * k, h * k);
+          } else setDocSize(parseInt(btn.dataset.w), parseInt(btn.dataset.h));
           state.docChosen = true;
           px.welcome = false;
           fitToScreen(); pushHistory(); closeSheets();
@@ -5136,7 +5166,7 @@
         });
       });
       on('btn-apply-docsize', 'click', () => {
-        setDocSize(Math.min(16000, parseInt($('doc-w-inp').value) || 1080), Math.min(16000, parseInt($('doc-h-inp').value) || 1080));
+        setDocSize(Math.min(16000, getField('doc-w-inp') || state.docW), Math.min(16000, getField('doc-h-inp') || state.docH));
         state.docChosen = true;
         px.welcome = false;
         fitToScreen(); pushHistory(); closeSheets();
@@ -5163,8 +5193,8 @@
       on('inp-op', 'input', (e) => { state.opacity = parseInt(e.target.value) / 100; applyStyle('opacity', state.opacity); syncStyleInputs(); });
       on('inp-rx', 'input', (e) => {
         state.rectRx = parseInt(e.target.value);
-        $('lbl-rx').textContent = state.rectRx;
         getSelection().forEach(g => { if (g.firstElementChild?.localName === 'rect') g.firstElementChild.setAttribute('rx', state.rectRx); });
+        syncStyleInputs();
       });
 
       initPalette();
@@ -5211,7 +5241,7 @@
       ['tr-w', 'tr-h', 'tr-rot'].forEach(id => on(id, 'change', () => {
         const g = getSelected();
         if (!g) return;
-        const v = parseFloat($(id).value);
+        const v = id === 'tr-rot' ? parseFloat($(id).value) : getField(id);
         if (Number.isFinite(v) && !objLocked(g)) {
           const b = getBBox(g);
           const t = getT(g);
@@ -5254,8 +5284,6 @@
       on('themeToggleBtn', 'click', () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); haptic(8); });
 
       // ---------- Einheiten & Statuszeile ----------
-      const unitFactor = () => px.unit === 'cm' ? 2.54 / px.dpi : px.unit === 'mm' ? 25.4 / px.dpi : 1;
-      const formatVal = (v) => px.unit === 'px' ? `${Math.round(v)} px` : `${(v * unitFactor()).toFixed(2)} ${px.unit}`;
       const hasObjects = () => !!drawingLayer.querySelector('.vec-obj');
 
       px.updateStatus = () => {
@@ -5282,10 +5310,11 @@
       }));
       function saveUnits() {
         try { localStorage.setItem('pixelstudio_units', JSON.stringify([px.unit, px.dpi])); } catch {}
+        syncUnits();
         px.updateStatus();
         px.renderRegion();
       }
-      try { const u = JSON.parse(localStorage.getItem('pixelstudio_units')); if (u) [px.unit, px.dpi] = u; } catch {}
+      syncUnits();
 
       // ---------- Zoom-Leiste, Mausrad ----------
       function zoomAt(z, cx = svgRect.left + svgRect.width / 2, cy = svgRect.top + svgRect.height / 2) {
@@ -5637,7 +5666,6 @@
       const fieldPx = (id) => Math.round((parseFloat($(id).value) || 0) / unitFactor());
       const showResize = () => { $('resizePxReadout').textContent = `Ergebnis: ${fieldPx('resizeWidth')} × ${fieldPx('resizeHeight')} Pixel`; };
       on('tbResize', 'click', () => {
-        document.querySelectorAll('.lbl-unit').forEach(l => { l.textContent = px.unit; });
         $('resizeWidth').value = unitVal(state.docW);
         $('resizeHeight').value = unitVal(state.docH);
         showResize();
@@ -6087,7 +6115,7 @@
         $('exportAlphaGroup').style.display = f === 'png' ? 'flex' : 'none';
         const k = exportScale();
         $('exportPx').textContent = f === 'svg' ? 'Vektordatei mit allen Ebenen, später weiter bearbeitbar'
-          : f === 'pdf' ? `Seite: ${pdfPageSize().map(v => (v / 72 * 2.54).toLocaleString('de-DE', { maximumFractionDigits: 1 })).join(' × ')} cm. Formen und Texte bleiben Vektoren, Fotos werden als Bilder eingebettet.`
+          : f === 'pdf' ? `Seite: ${pdfPageSize().map(v => (v / 72 * (px.unit === 'mm' ? 25.4 : 2.54)).toLocaleString('de-DE', { maximumFractionDigits: 1 })).join(' × ')} ${px.unit === 'mm' ? 'mm' : 'cm'}. Formen und Texte bleiben Vektoren, Fotos werden als Bilder eingebettet.`
           : `Ergebnis: ${Math.round(state.docW * k)} × ${Math.round(state.docH * k)} Pixel`;
       };
       // Sehr große Bilder so weit begrenzen, wie der Gerätespeicher es zulässt
