@@ -2885,10 +2885,14 @@
       }
 
       // Mehrere Objekte gemeinsam bewegen, drehen (rad) und skalieren (k) um den Punkt c
-      function startGroup() {
+      // anchor: Griff, dessen gegenüberliegende Ecke beim Skalieren stehen bleibt
+      function startGroup(anchor = '') {
         const items = editableSelection().map(g => ({ g, t: getT(g), b: getBBox(g) }));
         const box = boundsOf(items.flatMap(o => objCorners(o.g, o.t, o.b)));
-        state.group = { items, c: { x: box.x + box.w / 2, y: box.y + box.h / 2 } };
+        state.group = { items, c: {
+          x: box.x + box.w * (anchor.includes('w') ? 1 : anchor.includes('e') ? 0 : 0.5),
+          y: box.y + box.h * (anchor.includes('n') ? 1 : anchor.includes('s') ? 0 : 0.5)
+        } };
       }
 
       function applyGroup({ dx = 0, dy = 0, rad = 0, k = 1 }) {
@@ -4033,7 +4037,7 @@
           const handle = e.target.getAttribute('data-handle');
           const sel = getSelected();
           if (handle && state.multiIds.length) {
-            startGroup();
+            startGroup(handle === 'rotate' ? '' : handle);
             state.dragMode = handle === 'rotate' ? 'grotate' : 'gscale';
             haptic(8);
             return;
@@ -4218,7 +4222,10 @@
           const { c } = state.group, s = state.startWorld;
           if (state.dragMode === 'gmove') applyGroup({ dx: world.x - s.x, dy: world.y - s.y });
           else if (state.dragMode === 'grotate') applyGroup({ rad: Math.atan2(world.y - c.y, world.x - c.x) - Math.atan2(s.y - c.y, s.x - c.x) });
-          else applyGroup({ k: Math.max(0.05, Math.hypot(world.x - c.x, world.y - c.y) / (Math.hypot(s.x - c.x, s.y - c.y) || 1)) });
+          else {
+            const ux = s.x - c.x, uy = s.y - c.y;
+            applyGroup({ k: Math.max(0.05, ((world.x - c.x) * ux + (world.y - c.y) * uy) / (ux * ux + uy * uy || 1)) });
+          }
           return;
         }
 
@@ -4236,26 +4243,25 @@
           if (state.dragMode === 'rotate') {
             setT(sel, { ...t, rot: Math.atan2(dy, dx) * (180 / Math.PI) + 90 }, b);
           } else if (state.dragMode === 'scale') {
-            const rad = (-t.rot * Math.PI) / 180;
-            // Abstand zwischen Finger und Kante beim Anfassen beibehalten, damit nichts springt
-            const local = (x, y) => [Math.abs(x * Math.cos(rad) - y * Math.sin(rad)), Math.abs(x * Math.sin(rad) + y * Math.cos(rad))];
-            const [px0, py0] = local(state.startWorld.x - cx, state.startWorld.y - cy);
-            const [px1, py1] = local(dx, dy);
-            const lx = Math.max(0, px1 - px0 + b.width * Math.abs(t.sx) / 2);
-            const ly = Math.max(0, py1 - py0 + b.height * Math.abs(t.sy) / 2);
-            let sx = t.sx, sy = t.sy;
+            const rad = (t.rot * Math.PI) / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+            // Fingerweg in den Achsen des Objekts, positiv = vom festen Gegenpunkt weg
+            const mx = world.x - state.startWorld.x, my = world.y - state.startWorld.y;
             const h = state.scaleHandle;
-            if (h.includes('e') || h.includes('w')) sx = Math.max(0.05, (Math.abs(lx) * 2) / b.width) * Math.sign(t.sx || 1);
-            if (h.includes('n') || h.includes('s')) sy = Math.max(0.05, (Math.abs(ly) * 2) / b.height) * Math.sign(t.sy || 1);
+            const ox = h.includes('e') ? 1 : h.includes('w') ? -1 : 0;
+            const oy = h.includes('s') ? 1 : h.includes('n') ? -1 : 0;
+            const w0 = b.width * Math.abs(t.sx), h0 = b.height * Math.abs(t.sy);
+            const gx = ox * (mx * cos + my * sin), gy = oy * (my * cos - mx * sin);
+            let kx = ox ? Math.max(0.05 / Math.abs(t.sx), 1 + gx / w0) : 1;
+            let ky = oy ? Math.max(0.05 / Math.abs(t.sy), 1 + gy / h0) : 1;
             if (state.keepRatio) {
-              const w0 = b.width * Math.abs(t.sx) / 2, h0 = b.height * Math.abs(t.sy) / 2;
               // Seiten folgen dem Finger direkt, Ecken entlang der Diagonale
-              const ux = /[ew]/.test(h) ? w0 : 0, uy = /[ns]/.test(h) ? h0 : 0;
-              const k = Math.max(0.02, (lx * ux + ly * uy) / (ux * ux + uy * uy || 1));
-              sx = t.sx * k;
-              sy = t.sy * k;
+              const ux = ox ? w0 : 0, uy = oy ? h0 : 0;
+              kx = ky = Math.max(0.02, 1 + (gx * ux + gy * uy) / (ux * ux + uy * uy));
             }
-            setT(sel, { ...t, sx, sy }, b);
+            // Mitte so verschieben, dass die gegenüberliegende Ecke bzw. Seite stehen bleibt
+            const sx = t.sx * kx, sy = t.sy * ky;
+            const vx = ox * w0 * (kx - 1) / 2, vy = oy * h0 * (ky - 1) / 2;
+            setT(sel, { ...t, sx, sy, tx: t.tx + vx * cos - vy * sin, ty: t.ty + vx * sin + vy * cos }, b);
           }
         }
         renderSelection();
