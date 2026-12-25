@@ -34,7 +34,7 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 | Strg+D | Duplizieren |
 | Entf | Löschen |
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
-| Alt+N | Neues Blatt (Strg+N behalten die meisten Browser für ein neues Fenster) |
+| Alt+N | Neues Blatt |
 | Strg+O / Strg+S | Öffnen / Speichern |
 | Strg+M | Verschieben |
 | Pfeiltasten | Auswahl um 1 Pixel oder 1 mm bewegen, mit Umschalt zehnfach |

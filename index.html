@@ -338,12 +338,6 @@
       position: absolute;
       inset: -1px;
       border: 1.5px dashed var(--accent-cyan);
-      animation: ants 18s linear infinite;
-    }
-
-    @keyframes ants {
-      0% { stroke-dashoffset: 0; }
-      100% { stroke-dashoffset: 200; }
     }
 
     /* CAD Grid & Center Crosshair */
@@ -397,7 +391,6 @@
       bottom: calc(100% + 6px);
       left: 0;
       background: rgba(15, 23, 42, 0.88);
-      backdrop-filter: blur(4px);
       color: #00e5ff;
       font-family: monospace;
       font-size: 11px;
@@ -497,18 +490,19 @@
       position: fixed;
       inset: 0;
       background-color: rgba(0, 0, 0, 0.55);
-      backdrop-filter: blur(3px);
+      visibility: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
       z-index: 9999;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s ease;
+      transition: opacity 0.2s ease, visibility 0.2s;
       padding: 12px;
     }
 
     .modal-overlay.active {
+      visibility: visible;
       opacity: 1;
       pointer-events: auto;
     }
@@ -971,8 +965,12 @@
     }
 
     #page-shadow {
-      filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.28));
+      fill: none;
+      stroke: #000;
+      stroke-linejoin: round;
+      pointer-events: none;
     }
+    #page-shadow rect { vector-effect: non-scaling-stroke; }
 
     .handle-vis {
       fill: #ffffff;
@@ -1133,13 +1131,15 @@
       border-top: 1px solid var(--border);
       box-shadow: var(--shadow);
       transform: translateY(105%);
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      visibility: hidden;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
       z-index: 50;
       display: flex;
       flex-direction: column;
       padding-bottom: var(--safe-bottom);
     }
     .bottom-sheet.open {
+      visibility: visible;
       transform: translateY(0);
     }
 
@@ -1733,22 +1733,21 @@
 
     <svg id="editor-svg">
       <defs id="editor-defs">
-        <pattern id="grid-sm" width="20" height="20" patternUnits="userSpaceOnUse">
-          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(100,116,139,0.16)" stroke-width="1"/>
-        </pattern>
-        <pattern id="grid-lg" width="100" height="100" patternUnits="userSpaceOnUse">
-          <rect width="100" height="100" fill="url(#grid-sm)"/>
-          <path d="M 100 0 L 0 0 0 100" fill="none" stroke="rgba(100,116,139,0.3)" stroke-width="1"/>
-        </pattern>
       </defs>
 
       <g id="viewport">
         <g id="page-shadow">
-          <rect id="page-bg" x="0" y="0" width="1080" height="1080" fill="#ffffff"/>
+          <rect stroke-width="22" stroke-opacity="0.03"/>
+          <rect stroke-width="14" stroke-opacity="0.05"/>
+          <rect stroke-width="7" stroke-opacity="0.08"/>
         </g>
+        <rect id="page-bg" x="0" y="0" width="1080" height="1080" fill="#ffffff"/>
         <defs id="imported-defs"></defs>
         <g id="drawing-layer"></g>
-        <rect id="grid-overlay" x="0" y="0" width="1080" height="1080" fill="url(#grid-lg)" pointer-events="none"/>
+        <g id="grid-overlay" fill="none" stroke-width="1" pointer-events="none">
+          <path id="grid-fine" stroke="rgba(100,116,139,0.16)"/>
+          <path id="grid-main" stroke="rgba(100,116,139,0.3)"/>
+        </g>
         <rect id="page-border" x="0" y="0" width="1080" height="1080" fill="none" stroke="#94a3b8" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none"/>
         <g id="preview-layer" pointer-events="none"></g>
         <g id="selection-layer"></g>
@@ -2474,6 +2473,7 @@
       const pageBg = $('page-bg');
       const pageBorder = $('page-border');
       const gridOverlay = $('grid-overlay');
+      const gridFine = $('grid-fine');
       const drawingLayer = $('drawing-layer');
       const importedDefs = $('imported-defs');
       const previewLayer = $('preview-layer');
@@ -2532,6 +2532,8 @@
         if (viewDirty) {
           viewport.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
           zoomLabel.textContent = Math.round(state.zoom * 100) + '%';
+          // Feine Linien, die enger als 4 Pixel lägen, wären nur ein grauer Schleier
+          gridFine.style.display = state.zoom * 20 < 4 ? 'none' : '';
           if (state.bezierNodes.length) renderBezierPreview();
         }
         if (viewDirty) px.renderRegion();
@@ -2558,10 +2560,18 @@
       function setDocSize(w, h) {
         state.docW = Math.max(1, Math.round(w));
         state.docH = Math.max(1, Math.round(h));
-        [pageBg, pageBorder, gridOverlay].forEach(el => {
+        [pageBg, pageBorder, ...$('page-shadow').children].forEach(el => {
           el.setAttribute('width', state.docW);
           el.setAttribute('height', state.docH);
         });
+        const lines = (step, skip) => {
+          let d = '';
+          for (let x = step; x < state.docW; x += step) if (x % skip) d += `M${x} 0V${state.docH}`;
+          for (let y = step; y < state.docH; y += step) if (y % skip) d += `M0 ${y}H${state.docW}`;
+          return d;
+        };
+        $('grid-fine').setAttribute('d', lines(20, 100));
+        $('grid-main').setAttribute('d', lines(100, Infinity));
         syncDocFields();
         if (px.sel) px.setRegion(null);
       }
@@ -2979,11 +2989,78 @@
       // werden dabei nicht bei jedem Schritt erneut als Text kopiert.
       const vault = document.implementation.createHTMLDocument('');
 
+      // Eingebettete Fotos sind oft mehrere MB groß. Verlauf und Speicherstand enthalten nur einen
+      // Schlüssel (data-pi-img), die Bilddaten selbst liegen einmal in imgData.
+      const imgData = new Map();        // Schlüssel -> data-URL
+      const imgKeys = new WeakMap();    // Element -> Schlüssel
+      const XLINK = 'http://www.w3.org/1999/xlink';
+      const hrefAttr = (el) => el.getAttributeNode('href') || el.getAttributeNodeNS(XLINK, 'href');
+      const heavyIn = (root) => Array.from(root.querySelectorAll('[*|href^="data:"]')).filter(el => hrefAttr(el).value.length > 4000);
+
+      function imgKeyOf(el) {
+        const data = hrefAttr(el).value;
+        let key = imgKeys.get(el);
+        if (!key || !imgData.has(key)) {
+          key = null;
+          for (const [k, v] of imgData) if (v.length === data.length && v === data) { key = k; break; }
+          if (!key) {
+            key = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            imgData.set(key, data);
+          }
+          imgKeys.set(el, key);
+        }
+        return key;
+      }
+
+      // Kopie ohne Bilddaten; keys sammelt die verwendeten Schlüssel
+      function slimClone(root, keys) {
+        const heavy = new Set(heavyIn(root));
+        if (!heavy.size) return vault.importNode(root, true);
+        const path = new Set();
+        heavy.forEach(el => { for (let n = el; n && !path.has(n); n = n === root ? null : n.parentNode) path.add(n); });
+        const copy = (n) => {
+          if (!path.has(n)) return vault.importNode(n, true);
+          let c;
+          if (heavy.has(n)) {
+            const h = hrefAttr(n), key = imgKeyOf(n);
+            keys.add(key);
+            c = vault.createElementNS(n.namespaceURI, n.localName);
+            for (const a of n.attributes) if (a !== h) c.setAttributeNS(a.namespaceURI, a.name, a.value);
+            c.setAttribute('data-pi-img', (h.namespaceURI ? 'x:' : '') + key);
+          } else c = vault.importNode(n, false);
+          n.childNodes.forEach(k => c.appendChild(copy(k)));
+          return c;
+        };
+        return copy(root);
+      }
+
+      // Bilddaten wieder einsetzen. Bereits angezeigte Bilder (reuse) werden weiterverwendet,
+      // damit der Browser sie nicht neu entpacken muss.
+      function fillImages(root, data, reuse = []) {
+        root.querySelectorAll('[data-pi-img]').forEach(c => {
+          const mark = c.getAttribute('data-pi-img'), x = mark.startsWith('x:'), key = x ? mark.slice(2) : mark;
+          c.removeAttribute('data-pi-img');
+          const i = reuse.findIndex(el => imgKeys.get(el) === key && el.localName === c.localName && !hrefAttr(el).namespaceURI === !x);
+          if (i >= 0) {
+            const [el] = reuse.splice(i, 1), h = hrefAttr(el);
+            Array.from(el.attributes).forEach(a => { if (a !== h) el.removeAttributeNode(a); });
+            for (const a of c.attributes) el.setAttributeNS(a.namespaceURI, a.name, a.value);
+            el.replaceChildren(...c.childNodes);
+            c.replaceWith(el);
+          } else if (data.has(key)) {
+            if (x) c.setAttributeNS(XLINK, 'xlink:href', data.get(key)); else c.setAttribute('href', data.get(key));
+            imgKeys.set(c, key);
+          }
+        });
+      }
+
       function pushHistory() {
+        const keys = new Set();
         const cur = state.history[state.histIdx];
         const snap = {
-          drawing: vault.importNode(drawingLayer, true),
-          defs: vault.importNode(importedDefs, true),
+          drawing: slimClone(drawingLayer, keys),
+          defs: slimClone(importedDefs, keys),
+          keys,
           docW: state.docW,
           docH: state.docH,
           selected: [state.selectedId, ...state.multiIds],
@@ -2995,6 +3072,7 @@
         state.history.push(snap);
         if (state.history.length > state.maxHistory) state.history.shift();
         else state.histIdx++;
+        for (const k of imgData.keys()) if (!state.history.some(h => h.keys.has(k))) imgData.delete(k);
         updateUndoUI();
         px.updateStatus();
         scheduleSave();
@@ -3006,9 +3084,13 @@
         state.histIdx = idx;
         const s = state.history[idx];
         const selBefore = getSelection().map(g => g.getAttribute('data-id'));
-        const copy = (n) => Array.from(document.importNode(n, true).childNodes);
-        drawingLayer.replaceChildren(...copy(s.drawing));
-        importedDefs.replaceChildren(...copy(s.defs));
+        const swap = (live, snap) => {
+          const c = document.importNode(snap, true);
+          fillImages(c, imgData, heavyIn(live));
+          live.replaceChildren(...c.childNodes);
+        };
+        swap(drawingLayer, s.drawing);
+        swap(importedDefs, s.defs);
         setDocSize(s.docW, s.docH);
         state.activeLayerId = s.activeLayerId;
         normalizeLayers();
@@ -3048,10 +3130,13 @@
         saveTimer = setTimeout(saveAutoState, 500);
       }
 
-      async function saveAutoState() {
+      async function saveAutoState(closing) {
         clearTimeout(saveTimer);
         saveTimer = 0;
-        const json = JSON.stringify({
+        const keys = new Set();
+        const slim = [drawingLayer, importedDefs].map(n => slimClone(n, keys).innerHTML);
+        const images = Array.from(keys, k => [k, imgData.get(k)]);
+        const pack = (full) => JSON.stringify({
           savedAt: Date.now(),
           docW: state.docW,
           docH: state.docH,
@@ -3059,17 +3144,29 @@
           alpha: px.alpha,
           idCounter: state.idCounter,
           activeLayerId: state.activeLayerId,
-          drawing: drawingLayer.innerHTML,
-          defs: importedDefs.innerHTML
+          drawing: full ? drawingLayer.innerHTML : slim[0],
+          defs: full ? importedDefs.innerHTML : slim[1],
+          images: full ? undefined : images.map(([k]) => k)
         });
+        // Mit Fotos in IndexedDB, dort wird jedes Foto nur einmal geschrieben. Beim Schließen der
+        // Seite bleibt dafür keine Zeit, dann möglichst alles sofort in localStorage.
+        const size = images.reduce((n, [, d]) => n + d.length, 0);
+        if (!size || (closing === true && size < 4e6)) {
+          try { localStorage.setItem(STORAGE_KEY, pack(true)); return; } catch {}
+        }
         try {
-          localStorage.setItem(STORAGE_KEY, json);
-          return;
-        } catch {}
-        try {
-          await idb('readwrite', s => s.put(json, STORAGE_KEY));
+          await idb('readwrite', s => {
+            const q = s.getAllKeys();
+            q.onsuccess = () => {
+              images.forEach(([k, d]) => { if (!q.result.includes('img:' + k)) s.put(d, 'img:' + k); });
+              q.result.forEach(k => { if (k.startsWith('img:') && !keys.has(k.slice(4))) s.delete(k); });
+              s.put(pack(false), STORAGE_KEY);
+            };
+            return q;
+          });
           try { localStorage.removeItem(STORAGE_KEY); } catch {}
         } catch {
+          try { localStorage.setItem(STORAGE_KEY, pack(true)); return; } catch {}
           if (!saveWarned) toast('Automatisches Speichern nicht möglich – bitte als SVG sichern');
           saveWarned = true;
         }
@@ -3087,6 +3184,8 @@
           if (big && (!data || (big.savedAt || 0) > (data.savedAt || 0))) data = big;
         } catch {}
         if (!data || !data.docW || !data.docH) return false;
+        const stored = new Map();
+        for (const k of data.images || []) stored.set(k, await idb('readonly', s => s.get('img:' + k)).catch(() => null));
         setDocSize(data.docW, data.docH);
         state.docChosen = !!data.docChosen;
         px.alpha = !!data.alpha;
@@ -3094,11 +3193,13 @@
         state.activeLayerId = data.activeLayerId || null;
         drawingLayer.innerHTML = data.drawing || '';
         importedDefs.innerHTML = data.defs || '';
+        stored.forEach((d, k) => { if (d) imgData.set(k, d); });
+        [drawingLayer, importedDefs].forEach(n => fillImages(n, imgData));
         return true;
       }
 
       // Vor dem Schließen/Wechseln der App ausstehende Speicherung sofort ausführen
-      const flushSave = () => { if (saveTimer) saveAutoState(); };
+      const flushSave = () => { if (saveTimer) saveAutoState(true); };
       document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
       window.addEventListener('pagehide', flushSave);
 
@@ -5634,10 +5735,10 @@
         else if (editingNodes()) nodeOps.del();
         else deleteSelected();
       };
-      // Browser geben Strg+N in normalen Fenstern nicht weiter, deshalb zusätzlich Alt+N
+      // Strg+N gehört dem Browser (neues Fenster), deshalb Alt+N
       const shortcuts = {
         'strg+a': selectAll, 'strg+c': copyAny, 'strg+x': cutSelected, 'strg+d': duplicateSelected,
-        'strg+n': press('tbNew'), 'alt+n': press('tbNew'), 'strg+o': openFilePicker, 'strg+s': press('tbSave'),
+        'alt+n': press('tbNew'), 'strg+o': openFilePicker, 'strg+s': press('tbSave'),
         'strg+z': undo, 'strg+y': press('tbRedo'), 'strg+shift+z': press('tbRedo'), 'strg+m': tool('pan'),
         'entf': remove,
         'a': tool('select'), 'n': tool('node'), 's': tool('freehand'), 'b': tool('bezier'), 'r': tool('rect'),
@@ -5645,7 +5746,7 @@
         '+': press('zoomInBtn'), '-': press('zoomOutBtn'), '1': press('zoomText'), '0': press('zoomFitBtn')
       };
       // Diese Kürzel gelten auch, während ein Eingabefeld aktiv ist
-      const inFields = /^(strg\+[nosm]|alt\+n)$/;
+      const inFields = /^(strg\+[osm]|alt\+n)$/;
 
       // Anzeige beim Überfahren der Knöpfe mit der Maus
       Object.entries({
