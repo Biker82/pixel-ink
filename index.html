@@ -1455,7 +1455,7 @@
     .form-group > .form-input, .form-group > .form-select { width: 100%; min-width: 0; }
     #scannerModalCard .modal-body { flex: 1; min-height: 0; }
     #toast-wrap { bottom: calc(140px + var(--safe-bottom)); }
-    body:has(.modal-overlay.active) #toast-wrap { bottom: auto; top: calc(10px + var(--safe-top)); }
+    body:has(.modal-overlay.active, .iw-modal.open) #toast-wrap { bottom: auto; top: calc(10px + var(--safe-top)); }
     html, body { overscroll-behavior: none; }
     .workspace { isolation: isolate; }
     #selectionOverlay, #selectionOverlay * { pointer-events: none; }
@@ -1524,6 +1524,9 @@
     .sheet-backdrop.light { background: rgba(0, 0, 0, 0.08); }
     .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); }
     .seg button { height: 34px; padding: 0 4px; border-radius: 10px; font-size: 13px; font-weight: 600; gap: 8px; }
+    #txt-format { grid-template-columns: 1fr 1fr 1.3fr; }
+    #txt-format button { font-weight: 400; }
+    #txt-format button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
     .seg button.on { background: var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
     
     .cp-dot { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(128, 128, 128, 0.5); flex-shrink: 0; }
@@ -2005,9 +2008,14 @@
           </select>
         </div>
         <div>
-          <span class="field-label">Größe (<span class="lbl-unit">px</span>)</span>
+          <span class="field-label">Größe (pt)</span>
           <input id="txt-size" type="number" class="text-input" step="any" inputmode="decimal">
         </div>
+      </div>
+      <div class="seg" id="txt-format" role="group" aria-label="Formatierung">
+        <button type="button" data-fmt="bold" aria-pressed="false" title="Fett (Strg+B)"><b>Fett</b></button>
+        <button type="button" data-fmt="italic" aria-pressed="false" title="Kursiv (Strg+I)"><i>Kursiv</i></button>
+        <button type="button" data-fmt="underline" aria-pressed="false" title="Unterstrichen (Strg+U)"><u>Unterstrichen</u></button>
       </div>
       <div class="row" style="justify-content:flex-end;">
         <button id="txt-ok" class="action-tile primary" style="padding:10px 20px;">Übernehmen</button>
@@ -2452,9 +2460,19 @@
         return f.value === f.dataset.shown ? +f.dataset.px : parseFloat(f.value) / unitFactor();
       };
       const syncDocFields = () => { setField('doc-w-inp', state.docW); setField('doc-h-inp', state.docH); };
-      const syncFontField = (v) => setField('txt-size', v, px.unit === 'cm' ? 3 : px.unit === 'mm' ? 2 : 0);
+      // Schriftgrößen stehen immer in Punkt (1 pt = 1/72 Zoll), unabhängig von der Dokumenteinheit
+      const syncFontField = (v) => {
+        const f = $('txt-size');
+        f.value = +(v * 72 / px.dpi).toFixed(2);
+        f.dataset.px = v;
+        f.dataset.shown = f.value;
+      };
+      const getFontField = () => {
+        const f = $('txt-size');
+        return f.value === f.dataset.shown ? +f.dataset.px : parseFloat(f.value) * px.dpi / 72;
+      };
       function syncUnits() {
-        syncFontField(+$('txt-size').dataset.px || 48);
+        syncFontField((parseFloat($('txt-size').value) || 12) * px.dpi / 72); // Punktgröße gilt auch nach neuer DPI-Zahl
         document.querySelectorAll('.lbl-unit').forEach(l => { l.textContent = px.unit; });
         syncDocFields();
         syncInputsFromSelection();
@@ -5002,6 +5020,21 @@
       // Am Objekt gezogene Texte sind zusätzlich skaliert; angezeigt wird die sichtbare Größe
       const textScale = (el) => Math.abs(getT(el.closest('g.vec-obj')).sy) || 1;
 
+      const FORMATS = {
+        bold: { attr: 'font-weight', on: 'bold', off: 'normal', is: (cs) => parseInt(cs.fontWeight) >= 600 },
+        italic: { attr: 'font-style', on: 'italic', off: 'normal', is: (cs) => cs.fontStyle !== 'normal' },
+        underline: { attr: 'text-decoration', on: 'underline', off: 'none', is: (cs) => cs.textDecorationLine.includes('underline') }
+      };
+      const fmtBtn = (k) => document.querySelector(`#txt-format [data-fmt="${k}"]`);
+      const fmtOn = (k) => fmtBtn(k).classList.contains('on');
+      function setFmt(k, on) {
+        fmtBtn(k).classList.toggle('on', on);
+        fmtBtn(k).setAttribute('aria-pressed', String(on));
+      }
+      // Mehrzeilige Importe: Die Formatierung kann an den Zeilen statt am Text stehen
+      const textParts = (el) => { const p = Array.from(el.querySelectorAll('tspan')).filter(n => !n.children.length); return p.length ? p : [el]; };
+      const hasFmt = (el, k) => FORMATS[k].is(getComputedStyle(el)) || textParts(el).every(n => FORMATS[k].is(getComputedStyle(n)));
+
       function openTextModal(el, pos) {
         state.editingText = el;
         state.pendingTextPos = pos || null;
@@ -5013,11 +5046,12 @@
           syncFontField(fontSizeOf(el) * textScale(el));
           const font = el.getAttribute('font-family') || getComputedStyle(el).fontFamily;
           if (!Array.from($('txt-font').options).some(o => o.value === font)) {
-            const o = new Option(`Unverändert (${font.split(',')[0].replace(/["']/g, '')})`, font);
+            const o = new Option('Unverändert' + (font[0] === '-' ? '' : ` (${font.split(',')[0].replace(/["']/g, '')})`), font);
             o.dataset.own = '1';
             $('txt-font').add(o);
           }
           $('txt-font').value = font;
+          Object.keys(FORMATS).forEach(k => setFmt(k, hasFmt(el, k)));
         }
         $('modal-text').classList.add('open');
         setTimeout(() => $('txt-input').focus(), 80);
@@ -5027,7 +5061,7 @@
         const val = $('txt-input').value.trim();
         if (!val) { toast('Bitte einen Text eingeben'); $('txt-input').focus(); return; }
         $('modal-text').classList.remove('open');
-        const attrs = { 'font-family': $('txt-font').value, 'font-size': +Math.max(1, getField('txt-size') || 48).toFixed(2) };
+        const attrs = { 'font-family': $('txt-font').value, 'font-size': +Math.max(1, getFontField() || 12 * px.dpi / 72).toFixed(3) };
         syncFontField(attrs['font-size']);
         const el = state.editingText;
         state.editingText = null;
@@ -5035,6 +5069,7 @@
           const g = el.closest('g.vec-obj');
           if (!g) return;
           const before = getBBox(g);
+          const changed = Object.keys(FORMATS).filter(k => hasFmt(el, k) !== fmtOn(k)); // vor dem Ersetzen der Zeilen prüfen
           if (el.textContent.trim() !== val) el.textContent = val;
           const size = +(attrs['font-size'] / textScale(el)).toFixed(3), old = fontSizeOf(el);
           // Zeilen aus importierten Dateien haben oft eine eigene Größe: im selben Verhältnis ändern
@@ -5052,6 +5087,14 @@
             apply(el, 'font-size', size);
             parts.forEach(([n, f]) => apply(n, 'font-size', +(f * size / old).toFixed(3)));
           }
+          changed.forEach(k => {
+            const { attr, on, off, is } = FORMATS[k], want = fmtOn(k);
+            [el, ...parts.map(p => p[0])].forEach(n => {
+              n.style.removeProperty(attr);
+              if (want) n.setAttribute(attr, on); else n.removeAttribute(attr);
+              if (is(getComputedStyle(n)) !== want) n.style.setProperty(attr, want ? on : off);
+            });
+          });
           g.setAttribute('data-name', val.slice(0, 18));
           rebase(g, before);
           selectObj(g.getAttribute('data-id'));
@@ -5061,6 +5104,7 @@
             x: state.pendingTextPos.x, y: state.pendingTextPos.y,
             fill: state.noFill ? '#1e293b' : state.fill, ...attrs
           });
+          for (const [k, f] of Object.entries(FORMATS)) if (fmtOn(k)) txt.setAttribute(f.attr, f.on);
           txt.textContent = val;
           selectObj(wrapObj(txt, 'Text', val.slice(0, 18)).getAttribute('data-id'));
         }
@@ -5438,6 +5482,13 @@
       // Text-Modal
       on('txt-cancel', 'click', () => { state.editingText = null; $('modal-text').classList.remove('open'); });
       on('txt-ok', 'click', commitText);
+      document.querySelectorAll('#txt-format button').forEach(b => b.addEventListener('click', () => setFmt(b.dataset.fmt, !b.classList.contains('on'))));
+      on('modal-text', 'keydown', (e) => {
+        const k = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()];
+        if (!k) return;
+        e.preventDefault();
+        if (!e.repeat) setFmt(k, !fmtOn(k));
+      });
       ['txt-input', 'txt-size'].forEach(id => on(id, 'keydown', (e) => { if (e.key === 'Enter') commitText(); }));
 
 
@@ -6311,8 +6362,12 @@
           if (!p.fill && !p.stroke) return '';
           const at = el.getStartPositionOfChar(0);
           const hex = codes.map(c => c.toString(16).padStart(2, '0')).join('');
+          let lines = '';
+          for (let d = el; d; d = d.localName === 'text' ? null : d.parentNode) lines += getComputedStyle(d).textDecorationLine + ' ';
+          const bar = (y) => `${n(at.x)} ${n(at.y + y * size)} ${n(real)} ${n(size * (bold ? 0.09 : 0.06))} re ${p.fill ? 'f' : 'S'}\n`;
+          const deco = (lines.includes('underline') ? bar(0.09) : '') + (lines.includes('line-through') ? bar(-0.28) : '');
           // Laufweite an die Schrift auf dem Bildschirm angleichen, damit die Breite gleich bleibt
-          return `q ${mat(m)} cm\n${p.ops}BT ${named('Font', 'F', id)} ${n(size)} Tf ${n(natural && real ? real / natural * 100 : 100)} Tz ${p.fill ? (p.stroke ? 2 : 0) : 1} Tr 1 0 0 -1 ${n(at.x)} ${n(at.y)} Tm <${hex}> Tj ET\nQ\n`;
+          return `q ${mat(m)} cm\n${p.ops}${deco}BT ${named('Font', 'F', id)} ${n(size)} Tf ${n(natural && real ? real / natural * 100 : 100)} Tz ${p.fill ? (p.stroke ? 2 : 0) : 1} Tr 1 0 0 -1 ${n(at.x)} ${n(at.y)} Tm <${hex}> Tj ET\nQ\n`;
         }
 
         // ---- Bilder ----

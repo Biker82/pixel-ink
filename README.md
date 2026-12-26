@@ -17,7 +17,7 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 - Speichern als PNG, JPG, GIF, BMP, SVG oder PDF; im PDF bleiben Formen und Texte Vektoren
 
 **Zeichnen (Menü unten)**
-- Freihandstift, Bézierkurven, Rechteck, Kreis, Linie und Text
+- Freihandstift, Bézierkurven, Rechteck, Kreis, Linie und Text (Größe in pt, fett, kursiv, unterstrichen)
 - Knotenbearbeitung: Punkte und Kurvengriffe verschieben, einfügen, löschen und vereinfachen
 - Ebenen anlegen, umbenennen, sortieren, ausblenden und sperren
 - Mehrere Objekte mit einem Auswahlrechteck markieren und gemeinsam bearbeiten
@@ -40,6 +40,7 @@ Pixel Ink ist ein Zeichen- und Bildbearbeitungsprogramm für den Browser, das vo
 | Pfeiltasten | Auswahl um 1 Pixel oder 1 mm bewegen, mit Umschalt zehnfach |
 | Enter / Esc | Bézier-Pfad abschließen / abbrechen, Fenster schließen, Auswahl aufheben |
 | A, N, S, B, R, K, L, T | Auswahl, Knoten, Stift, Bézier, Rechteck, Kreis, Linie, Text |
+| Strg+B / Strg+I / Strg+U | Im Textfenster: Fett / Kursiv / Unterstrichen |
 | + / - / 0 / 1 | Vergrößern / Verkleinern / Einpassen / 100 % |
 
 ## Starten
