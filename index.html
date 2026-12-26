@@ -1991,7 +1991,7 @@
   <div id="modal-text" class="iw-modal">
     <div class="iw-card">
       <div class="row">
-        <span class="sheet-title">Text einfügen / bearbeiten</span>
+        <span class="sheet-title" id="txt-title">Text einfügen</span>
         <button id="txt-cancel" class="sheet-close">✕</button>
       </div>
       <input id="txt-input" type="text" class="text-input" placeholder="Text eingeben...">
@@ -4254,7 +4254,12 @@
         }
 
         // Text-Werkzeug -> Modal erst beim Loslassen öffnen, damit Zwei-Finger-Zoom möglich bleibt
-        if (state.tool === 'text') { state.dragMode = 'text'; return; }
+        if (state.tool === 'text') {
+          state.dragMode = 'text';
+          const hit = e.target.closest('g.vec-obj');
+          state.textHit = hit && hit.firstElementChild.localName === 'text' ? hit : null;
+          return;
+        }
 
         // Formen & Freihand zeichnen
         state.dragMode = 'draw';
@@ -4453,7 +4458,13 @@
           }
         } else if (mode === 'region') px.endRegion(false);
         else if (mode === 'node') endNodeDrag(e);
-        else if (mode === 'text') { if (!state.moved) openTextModal(null, state.startWorld); }
+        else if (mode === 'text') {
+          // Klick auf einen vorhandenen Text bearbeitet ihn, sonst entsteht ein neuer
+          if (state.moved) return;
+          if (!state.textHit) openTextModal(null, state.startWorld);
+          else if (objLocked(state.textHit)) toast('Objekt ist gesperrt');
+          else { selectObj(state.textHit.getAttribute('data-id')); openTextModal(state.textHit.firstElementChild); }
+        }
         else if ((mode === 'move' || mode === 'tap') && !state.moved) {
           // Doppeltippen: Text ändern bzw. Knoten bearbeiten
           const g = getSelected();
@@ -4987,14 +4998,26 @@
       }
 
       // ==================== TEXT ====================
+      const fontSizeOf = (el) => parseFloat(getComputedStyle(el).fontSize) || 48;
+      // Am Objekt gezogene Texte sind zusätzlich skaliert; angezeigt wird die sichtbare Größe
+      const textScale = (el) => Math.abs(getT(el.closest('g.vec-obj')).sy) || 1;
+
       function openTextModal(el, pos) {
         state.editingText = el;
         state.pendingTextPos = pos || null;
         $('txt-input').value = el ? el.textContent : '';
+        $('txt-title').textContent = el ? 'Text bearbeiten' : 'Text einfügen';
+        const own = $('txt-font').querySelector('[data-own]');
+        if (own) own.remove();
         if (el) {
-          syncFontField(parseFloat(getComputedStyle(el).fontSize) || 48);
-          const font = el.getAttribute('font-family');
-          if (Array.from($('txt-font').options).some(o => o.value === font)) $('txt-font').value = font;
+          syncFontField(fontSizeOf(el) * textScale(el));
+          const font = el.getAttribute('font-family') || getComputedStyle(el).fontFamily;
+          if (!Array.from($('txt-font').options).some(o => o.value === font)) {
+            const o = new Option(`Unverändert (${font.split(',')[0].replace(/["']/g, '')})`, font);
+            o.dataset.own = '1';
+            $('txt-font').add(o);
+          }
+          $('txt-font').value = font;
         }
         $('modal-text').classList.add('open');
         setTimeout(() => $('txt-input').focus(), 80);
@@ -5002,20 +5025,32 @@
 
       function commitText() {
         const val = $('txt-input').value.trim();
+        if (!val) { toast('Bitte einen Text eingeben'); $('txt-input').focus(); return; }
         $('modal-text').classList.remove('open');
         const attrs = { 'font-family': $('txt-font').value, 'font-size': +Math.max(1, getField('txt-size') || 48).toFixed(2) };
         syncFontField(attrs['font-size']);
         const el = state.editingText;
         state.editingText = null;
-        if (!val) return;
         if (el) {
           const g = el.closest('g.vec-obj');
           if (!g) return;
           const before = getBBox(g);
-          if (el.textContent !== val) el.textContent = val;
-          for (const [k, v] of Object.entries(attrs)) {
-            el.setAttribute(k, v);
-            if (el.style.getPropertyValue(k)) el.style.removeProperty(k);
+          if (el.textContent.trim() !== val) el.textContent = val;
+          const size = +(attrs['font-size'] / textScale(el)).toFixed(3), old = fontSizeOf(el);
+          // Zeilen aus importierten Dateien haben oft eine eigene Größe: im selben Verhältnis ändern
+          const parts = Array.from(el.querySelectorAll('*'), n => [n, fontSizeOf(n)]);
+          const apply = (n, k, v) => {
+            n.style.removeProperty(k);
+            n.setAttribute(k, v);
+            // Stilregeln importierter Dateien gehen Attributen vor
+            if (k === 'font-size' && Math.abs(fontSizeOf(n) - v) > 0.05) n.style.setProperty(k, v + 'px');
+          };
+          if (attrs['font-family'] !== (el.getAttribute('font-family') || getComputedStyle(el).fontFamily)) {
+            [el, ...parts.map(p => p[0])].forEach(n => apply(n, 'font-family', attrs['font-family']));
+          }
+          if (Math.abs(size - old) > 0.005) {
+            apply(el, 'font-size', size);
+            parts.forEach(([n, f]) => apply(n, 'font-size', +(f * size / old).toFixed(3)));
           }
           g.setAttribute('data-name', val.slice(0, 18));
           rebase(g, before);
@@ -5403,7 +5438,7 @@
       // Text-Modal
       on('txt-cancel', 'click', () => { state.editingText = null; $('modal-text').classList.remove('open'); });
       on('txt-ok', 'click', commitText);
-      on('txt-input', 'keydown', (e) => { if (e.key === 'Enter') commitText(); });
+      ['txt-input', 'txt-size'].forEach(id => on(id, 'keydown', (e) => { if (e.key === 'Enter') commitText(); }));
 
 
       // ==================== PIXELSTUDIO: BILDFUNKTIONEN AUF DER GEMEINSAMEN ZEICHENFLÄCHE ====================
