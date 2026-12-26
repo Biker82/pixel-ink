@@ -1358,7 +1358,7 @@
     }
     .node-bar.visible { display: block; }
     /* Objekt-Leiste: Symbol über Beschriftung, damit auf 360 px alles sichtbar bleibt */
-    .object-pill { border-radius: 16px; padding: 4px; gap: 1px; }
+    .object-pill { border-radius: 16px; padding: 4px; gap: 1px; max-width: calc(100% - 8px); }
     .object-pill .pill-btn { flex-direction: column; gap: 2px; height: 42px; min-width: 32px; padding: 0 3px; border-radius: 12px; }
     .object-pill b { font-size: 15px; line-height: 18px; font-weight: 600; }
     .object-pill span span, .object-pill .pill-btn span { font-size: 9.5px; line-height: 1; }
@@ -1458,6 +1458,20 @@
     body:has(.modal-overlay.active, .iw-modal.open) #toast-wrap { bottom: auto; top: calc(10px + var(--safe-top)); }
     html, body { overscroll-behavior: none; }
     .workspace { isolation: isolate; }
+
+    /* ==================== LINEALE ==================== */
+    :root { --ruler: 20px; }
+    .ruler-row { display: flex; flex: 1; min-height: 0; }
+    .ruler-top { display: flex; flex-shrink: 0; height: var(--ruler); }
+    .ruler-top, #ruler-left { position: relative; overflow: hidden; background: var(--surface-2); color: var(--text-muted); touch-action: none; user-select: none; }
+    #ruler-left { flex-shrink: 0; width: var(--ruler); }
+    #ruler-unit { width: var(--ruler); flex-shrink: 0; font-size: 9px; font-weight: 600; line-height: var(--ruler); text-align: center; }
+    .ruler-top > div { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+    .ruler-top canvas, #ruler-left canvas { position: absolute; left: 0; top: 0; }
+    .ruler-mark { position: absolute; left: 0; top: 0; background: var(--accent); visibility: hidden; }
+    .ruler-top .ruler-mark { width: 1px; height: 100%; }
+    #ruler-left .ruler-mark { width: 100%; height: 1px; }
+    body.no-rulers .ruler-top, body.no-rulers #ruler-left { display: none; }
     #selectionOverlay, #selectionOverlay * { pointer-events: none; }
     #welcomeCard { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
     .floating-zoom-bar { bottom: 10px; right: 8px; }
@@ -1645,6 +1659,12 @@
   <input type="file" id="fileInput" accept="image/*,application/pdf,.pdf,.svg" hidden>
 
   <!-- ==================== 2. ZENTRALE ZEICHENFLÄCHE ==================== -->
+  <div class="ruler-top" aria-hidden="true">
+    <span id="ruler-unit">px</span>
+    <div><canvas id="ruler-h"></canvas><i class="ruler-mark"></i></div>
+  </div>
+  <div class="ruler-row">
+  <div id="ruler-left" aria-hidden="true"><canvas id="ruler-v"></canvas><i class="ruler-mark"></i></div>
   <main id="workspace" class="workspace">
     <!-- Welcome Dropzone Card -->
     <div id="welcomeCard">
@@ -1742,9 +1762,11 @@
 
       <g id="viewport">
         <g id="page-shadow">
-          <rect stroke-width="22" stroke-opacity="0.03"/>
-          <rect stroke-width="14" stroke-opacity="0.05"/>
-          <rect stroke-width="7" stroke-opacity="0.08"/>
+          <rect stroke-width="24" stroke-opacity="0.012"/>
+          <rect stroke-width="19" stroke-opacity="0.016"/>
+          <rect stroke-width="14" stroke-opacity="0.024"/>
+          <rect stroke-width="9" stroke-opacity="0.034"/>
+          <rect stroke-width="4" stroke-opacity="0.05"/>
         </g>
         <rect id="page-bg" x="0" y="0" width="1080" height="1080" fill="#ffffff"/>
         <defs id="imported-defs"></defs>
@@ -1759,6 +1781,7 @@
       </g>
     </svg>
   </main>
+  </div>
 
   <!-- ==================== KNOTENLEISTE (nur im Knoten-Werkzeug sichtbar) ==================== -->
   <div id="node-bar" class="node-bar" role="toolbar" aria-label="Knoten bearbeiten">
@@ -1875,6 +1898,7 @@
       </div>
 
       <button id="btn-grid" class="action-tile" style="justify-content:center;">▦ Raster ausblenden</button>
+      <button id="btn-rulers" class="action-tile" style="justify-content:center;">📏 Lineale ausblenden</button>
     </div>
   </section>
 
@@ -2476,6 +2500,7 @@
         document.querySelectorAll('.lbl-unit').forEach(l => { l.textContent = px.unit; });
         syncDocFields();
         syncInputsFromSelection();
+        updateViewport(); // Lineale
       }
 
       // Zwischenablage: { items: [SVG-Text], defs: [SVG-Text], pastes }
@@ -2556,13 +2581,88 @@
           gridFine.style.display = state.zoom * 20 < 4 ? 'none' : '';
           if (state.bezierNodes.length) renderBezierPreview();
         }
-        if (viewDirty) px.renderRegion();
+        if (viewDirty) { px.renderRegion(); drawRulers(); }
         if (viewDirty || selDirty) renderSelectionNow();
         viewDirty = selDirty = false;
       }
       function schedule() { if (!frameId) frameId = requestAnimationFrame(flushFrame); }
       function updateViewport() { viewDirty = true; schedule(); }
       function renderSelection() { selDirty = true; schedule(); }
+
+      // ==================== LINEALE ====================
+      // Nullpunkt ist die obere linke Blattecke, die Teilung folgt Einheit, DPI und Zoom
+      const RULERS_KEY = 'pixelink_rulers';
+      try { document.body.classList.toggle('no-rulers', localStorage.getItem(RULERS_KEY) === '0'); } catch {}
+      const RULER = 20;
+      let rulerColors = null; // erst beim Zeichnen lesen, nach einem Design-Wechsel neu
+      new MutationObserver(() => { rulerColors = null; updateViewport(); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+
+      function drawRuler(canvas, length, pan, docLength, vertical) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.round((vertical ? RULER : length) * dpr), h = Math.round((vertical ? length : RULER) * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w; canvas.height = h;
+          canvas.style.width = w / dpr + 'px'; canvas.style.height = h / dpr + 'px';
+        }
+        const c = canvas.getContext('2d');
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, w, h);
+        // Im gedrehten Koordinatensystem läuft auch das linke Lineal von links nach rechts
+        if (vertical) c.setTransform(0, dpr, dpr, 0, 0, 0); else c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.fillStyle = rulerColors.page;
+        c.fillRect(pan, 0, docLength * state.zoom, RULER);
+        c.fillStyle = rulerColors.border;
+        c.fillRect(0, RULER - 1, length, 1);
+
+        const scale = state.zoom / unitFactor(); // Bildschirmpixel je Einheit
+        const pow = 10 ** Math.floor(Math.log10(56 / scale));
+        let step = [1, 2, 5, 10].map(k => k * pow).find(v => v * scale >= 56) || 10 * pow;
+        if (px.unit === 'px') step = Math.max(1, step);
+        const parts = px.unit === 'px' && step < 10 ? step : 10;
+        const small = step / parts;
+        const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+        c.fillStyle = rulerColors.text;
+        c.font = '9px system-ui, sans-serif';
+        c.textBaseline = 'top';
+        const last = Math.ceil((length - pan) / (small * scale));
+        for (let i = Math.floor(-pan / (step * scale)) * parts; i <= last; i++) {
+          const x = Math.round((pan + i * small * scale) * dpr) / dpr;
+          const main = i % parts === 0;
+          const size = main ? RULER : i * 2 % parts === 0 ? 8 : 4;
+          c.fillRect(x, RULER - size, 1 / dpr * Math.max(1, Math.round(dpr)), size);
+          if (!main) continue;
+          const label = (i / parts * step).toLocaleString('de-DE', { maximumFractionDigits: digits, useGrouping: false }).replace(/^-0$/, '0');
+          if (vertical) { // von unten nach oben lesbar
+            c.save();
+            c.setTransform(0, -dpr, dpr, 0, 2 * dpr, (x + 3) * dpr);
+            c.textAlign = 'right';
+            c.fillText(label, 0, 0);
+            c.restore();
+          } else c.fillText(label, x + 3, 2);
+        }
+      }
+
+      function drawRulers() {
+        if (document.body.classList.contains('no-rulers')) return;
+        if (!rulerColors) {
+          const cs = getComputedStyle(document.documentElement);
+          rulerColors = { page: cs.getPropertyValue('--surface'), border: cs.getPropertyValue('--border'), text: cs.getPropertyValue('--text-muted') };
+        }
+        $('ruler-unit').textContent = px.unit;
+        drawRuler($('ruler-h'), svgRect.width, state.panX, state.docW, false);
+        drawRuler($('ruler-v'), svgRect.height, state.panY, state.docH, true);
+      }
+
+      // Marken zeigen die Mausposition auf beiden Linealen
+      const [markH, markV] = document.querySelectorAll('.ruler-mark');
+      workspace.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        markH.style.transform = `translateX(${e.clientX - svgRect.left}px)`;
+        markV.style.transform = `translateY(${e.clientY - svgRect.top}px)`;
+        markH.style.visibility = markV.style.visibility = 'visible';
+      });
+      workspace.addEventListener('pointerleave', () => { markH.style.visibility = markV.style.visibility = 'hidden'; });
 
       let fittedZoom = 0; // Zoom nach dem letzten Einpassen
       function fitToScreen() {
@@ -2592,6 +2692,7 @@
         };
         $('grid-fine').setAttribute('d', lines(20, 100));
         $('grid-main').setAttribute('d', lines(100, Infinity));
+        updateViewport(); // Lineale
         syncDocFields();
         if (px.sel) px.setRegion(null);
       }
@@ -5303,6 +5404,15 @@
       on('open-sheet-doc', 'click', () => openSheet('sheet-file'));
       on('tbUndo', 'click', () => restoreHistory(state.histIdx - 1));
       on('tbRedo', 'click', () => restoreHistory(state.histIdx + 1));
+      const syncRulerBtn = () => { $('btn-rulers').textContent = document.body.classList.contains('no-rulers') ? '📏 Lineale einblenden' : '📏 Lineale ausblenden'; };
+      syncRulerBtn();
+      on('btn-rulers', 'click', () => {
+        const off = document.body.classList.toggle('no-rulers');
+        try { localStorage.setItem(RULERS_KEY, off ? '0' : '1'); } catch {}
+        syncRulerBtn();
+        updateViewport();
+        haptic(6);
+      });
       on('btn-grid', 'click', () => {
         state.showGrid = !state.showGrid;
         gridOverlay.style.display = state.showGrid ? '' : 'none';
