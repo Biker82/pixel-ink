@@ -964,6 +964,8 @@
       touch-action: none;
     }
 
+    #editor-svg.panning, #editor-svg.panning * { cursor: grabbing !important; }
+
     #page-shadow {
       fill: none;
       stroke: #000;
@@ -4165,7 +4167,8 @@
       }
 
       svg.addEventListener('pointerdown', (e) => {
-        if (e.button > 0) return;
+        const middle = e.pointerType === 'mouse' && e.button === 1;
+        if (e.button > 0 && !middle) return;
         try { svg.setPointerCapture(e.pointerId); } catch {}
         state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -4182,7 +4185,9 @@
         state.startWorld = world;
         state.moved = false;
 
-        if (state.tool === 'pan') { state.dragMode = 'pan'; return; }
+        // Mittlere Maustaste gedrückt halten verschiebt die Ansicht, das Werkzeug bleibt gewählt
+        if (middle) svg.classList.add('panning');
+        if (middle || state.tool === 'pan') { state.dragMode = 'pan'; return; }
         if (state.tool === 'region') { px.startRegion(world); state.dragMode = 'region'; return; }
         if (state.tool === 'node') { startNodeDrag(world, e.target); return; }
 
@@ -4423,6 +4428,7 @@
 
       function endPointer(e) {
         if (!state.pointers.delete(e.pointerId)) return;
+        svg.classList.remove('panning');
         if (state.pinch) {
           // Bleiben nach drei Fingern zwei übrig, neu ansetzen statt zu springen
           if (state.pointers.size === 2) startPinch();
@@ -5464,6 +5470,8 @@
       on('zoomInBtn', 'click', () => zoomAt(state.zoom * 1.25));
       on('zoomText', 'click', () => zoomAt(1));
       on('zoomFitBtn', 'click', fitToScreen);
+      // Eigene Funktionen des Browsers für die mittlere Taste (Bildlauf, Einfügen unter Linux) abschalten
+      ['mousedown', 'mouseup', 'auxclick'].forEach(type => workspace.addEventListener(type, (e) => { if (e.button === 1) e.preventDefault(); }));
       workspace.addEventListener('wheel', (e) => {
         e.preventDefault();
         zoomAt(state.zoom * (e.deltaY > 0 ? 0.85 : 1.18), e.clientX, e.clientY);
@@ -5751,7 +5759,7 @@
       // Anzeige beim Überfahren der Knöpfe mit der Maus
       Object.entries({
         '#tbNew': 'Alt+N', '#tbOpen': 'Strg+O', '#tbPaste': 'Strg+V', '#tbSave': 'Strg+S',
-        '#tbUndo': 'Strg+Z', '#tbRedo': 'Strg+Y', '#tbModePan': 'Strg+M', '#tbCopy': 'Strg+C',
+        '#tbUndo': 'Strg+Z', '#tbRedo': 'Strg+Y', '#tbModePan': 'Strg+M oder mittlere Maustaste halten', '#tbCopy': 'Strg+C',
         '#pill-copy': 'Strg+C', '#pill-dup': 'Strg+D', '#pill-del': 'Entf',
         '#bez-finish': 'Enter', '#bez-undo': 'Strg+Z', '#bez-cancel': 'Esc',
         '[data-tool="select"]': 'A, alles markieren: Strg+A', '[data-tool="node"]': 'N', '[data-tool="freehand"]': 'S',
